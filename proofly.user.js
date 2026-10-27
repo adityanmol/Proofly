@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Proofly
 // @namespace    bluecore-campaign-services
-// @version      1.0.0
+// @version      1.0.1
 // @description  See your InsiderOne email rendered across every real email client. One click sends a test through Mailgun Inspect and shows the proofs in-panel. The Mailgun key stays server-side on a proxy.
 // @author       Bluecore Campaign Services
 // @match        https://*.inone.useinsider.com/*
@@ -445,7 +445,7 @@
   }
 
   /* ---------- panel ---------- */
-  var S = { ctx: null, subject: "", status: {}, data: [], sel: null, cat: "all", os: "all", client: "all", darkOnly: false, zoom: "fit", open: false, phase: "", jobId: null, gen: 0, cache: {}, pending: {}, jokes: [], jokeIdx: 0, jokeTimer: null };
+  var S = { ctx: null, subject: "", status: {}, data: [], sel: null, cat: "all", os: "all", client: "all", browser: "all", query: "", darkOnly: false, zoom: "fit", open: false, phase: "", jobId: null, gen: 0, cache: {}, pending: {}, jokes: [], jokeIdx: 0, jokeTimer: null };
   var root = null, pollTimer = null, mgTab = null, ro = null;
   function $(id) { return root.getElementById(id); }
 
@@ -500,8 +500,8 @@
     ".ecp *{box-sizing:border-box}.ecp button{font:inherit;color:inherit}.ecp :focus-visible{outline:2px solid var(--accent);outline-offset:2px}[hidden]{display:none!important}",
     ".app{flex:1;min-width:0;pointer-events:auto;background:var(--bg);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;padding:0 20px;overflow:hidden;box-shadow:0 12px 48px rgba(0,0,0,.28)}",
     ".top{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;padding:14px 0 10px}",
-    ".brand{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.brand img{height:40px;width:auto;display:block}.brand .ver{font-size:10.5px;color:var(--muted);letter-spacing:.02em;margin-left:2px}",
-    ".meta{flex:1 1 320px;min-width:0;display:grid;gap:2px}.meta-row{display:flex;gap:10px;min-width:0}.meta-row .k{flex:none;width:64px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding-top:2px}.meta-row .v{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+    ".brand{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.brand img{height:70px;width:auto;display:block}.brand .ver{font-size:10.5px;color:var(--muted);letter-spacing:.02em;margin-left:2px}",
+    ".meta{flex:1 1 320px;min-width:0;display:grid;gap:2px;justify-content:center}.meta-row{display:flex;gap:10px;min-width:0}.meta-row .k{flex:none;width:64px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding-top:2px}.meta-row .v{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
     ".actions{display:flex;gap:8px;align-items:center}.btn{border:1px solid var(--line);background:var(--surface);padding:8px;border-radius:6px;cursor:pointer;font:400 15px/24px var(--font-ui);letter-spacing:0;text-transform:none;text-decoration:none}.btn:hover{border-color:var(--muted)}.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}.btn.primary:hover{border-color:var(--accent);filter:brightness(.92)}.btn.subtle{background:var(--accent-soft);border-color:var(--accent-soft);color:var(--accent)}.btn.subtle:hover{filter:brightness(.96)}",
     ".icon-btn{border:0;background:transparent;width:34px;height:34px;border-radius:6px;cursor:pointer;display:grid;place-items:center;color:var(--muted)}.icon-btn:hover{background:var(--skeleton);color:var(--ink)}",
     ".tabs{display:flex;border-bottom:1px solid var(--line)}.tab{border:0;background:none;padding:8px 2px 10px;color:var(--accent);font-weight:500;box-shadow:inset 0 -2px 0 var(--accent)}",
@@ -514,6 +514,9 @@
     ".filterbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:2px 0 12px}.fgroup{display:inline-flex;align-items:center;gap:6px}.flabel{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}",
     ".fsel{font:500 12.5px var(--font-ui);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:5px 26px 5px 10px;cursor:pointer;appearance:none;-webkit-appearance:none;background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%235b6276' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\");background-repeat:no-repeat;background-position:right 9px center}.fsel:hover{border-color:var(--muted)}",
     ".switch{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;color:var(--muted)}",
+    ".fsel option:disabled{color:var(--muted)}",
+    ".fsearch{position:relative;display:inline-flex;align-items:center}.fsearch input{font:500 12.5px var(--font-ui);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:5px 24px 5px 10px;width:150px}.fsearch input:hover{border-color:var(--muted)}.fsearch input:focus{outline:none;border-color:var(--accent)}.fclear{position:absolute;right:5px;width:16px;height:16px;border:0;background:var(--skeleton);color:var(--muted);border-radius:50%;cursor:pointer;font:400 13px/1 var(--font-ui);display:grid;place-items:center;padding:0}.fclear:hover{color:var(--ink)}",
+    ".freset{border:0;background:none;color:var(--accent);font:500 12px var(--font-ui);cursor:pointer;text-decoration:underline;text-underline-offset:2px;padding:4px 2px}.freset:hover{filter:brightness(.9)}.freset:disabled{color:var(--muted);text-decoration:none;cursor:default;filter:none}",
     ".group h3{font-size:11px;font-weight:500;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:18px 0 10px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}",
     ".tile{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px;cursor:pointer;display:flex;flex-direction:column;gap:6px;text-align:left}.tile:hover{border-color:var(--muted)}.tile.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.tile.sel .cap{background:var(--accent-soft)}",
     ".thumb{position:relative;aspect-ratio:4/5;overflow:hidden;border-radius:5px;background:var(--skeleton)}.thumb img{width:100%;height:100%;object-fit:cover;object-position:top;display:block}.thumb .state{position:absolute;inset:0;display:grid;place-content:center;color:var(--muted);font-size:12px}",
@@ -544,10 +547,13 @@
     '<main class="main" id="main" hidden>',
     '<section class="left" aria-label="Email clients">',
     '<div class="filterbar">' +
-      '<span class="fgroup"><span class="flabel">Device</span><select class="fsel" id="fDevice"><option value="all">All</option><option value="mobile">Mobile</option><option value="desktop">Desktop</option><option value="web">Web</option></select></span>' +
-      '<span class="fgroup"><span class="flabel">OS</span><select class="fsel" id="fOS"><option value="all">All</option><option value="windows">Windows</option><option value="macos">macOS</option><option value="android">Android</option><option value="ios">iOS</option></select></span>' +
-      '<span class="fgroup"><span class="flabel">Client</span><select class="fsel" id="fClient"><option value="all">All</option><option value="gmail">Gmail</option><option value="outlook">Outlook</option><option value="apple">Apple Mail</option><option value="yahoo">Yahoo</option></select></span>' +
+      '<span class="fgroup"><span class="flabel">Device</span><select class="fsel" id="fDevice"></select></span>' +
+      '<span class="fgroup"><span class="flabel">OS</span><select class="fsel" id="fOS"></select></span>' +
+      '<span class="fgroup"><span class="flabel">Client</span><select class="fsel" id="fClient"></select></span>' +
+      '<span class="fgroup"><span class="flabel">Browser</span><select class="fsel" id="fBrowser"></select></span>' +
       '<label class="switch"><input type="checkbox" id="darkOnly"> Dark mode only</label>' +
+      '<span class="fgroup fsearch"><input type="text" id="fSearch" placeholder="Search proofs" autocomplete="off" spellcheck="false"><button type="button" class="fclear" id="fClear" aria-label="Clear search" hidden>&times;</button></span>' +
+      '<button type="button" class="freset" id="fReset">Reset</button>' +
     '</div>',
     '<div id="groups"></div>',
     '<p class="foot">Real screenshots from Mailgun Inspect. Click a client to see it full size.</p>',
@@ -558,7 +564,7 @@
     '</div><div class="grip" id="grip" title="Drag to resize"></div></div>'
   ].join("");
 
-  var GROUPS = [["mobile", "Mobile clients"], ["desktop", "Desktop clients"], ["web", "Web clients"]];
+  var GROUPS = [["mobile", "Mobile apps"], ["desktop", "Desktop apps"], ["web", "Webmail"]];
 
   function ensureHost() {
     var host = D.getElementById(HOST_ID);
@@ -746,12 +752,16 @@
             // URLs, so overwriting would make every tile reload on every poll (the flicker).
             // Preserving the first URL per client lets the browser cache serve it, stable.
             var byKey = {};
-            S.data.forEach(function (x) { byKey[x.name + "|" + x.os] = x; });
+            S.data.forEach(function (x) { byKey[x.uid] = x; });
             var added = 0;
             clients.forEach(function (x) {
-              var key = x.name + "|" + x.os;
-              if (!byKey[key]) {
-                byKey[key] = { name: x.name, os: x.os, dark: !!x.dark, cat: categorize(x.name, x.os), dataUrl: x.full, thumb: x.thumb };
+              // Unique per rendered proof: the Mailgun client id distinguishes the same
+              // webmail account rendered in Chrome vs Edge vs Firefox (same name + os).
+              var uid = x.id || (x.name + "|" + x.os);
+              if (!byKey[uid]) {
+                var p = { uid: uid, cid: x.id || "", name: x.name, display: x.display || x.name, os: x.os, category: x.category || "", dark: !!x.dark, dataUrl: x.full, thumb: x.thumb };
+                p.cat = deviceFamily(p);
+                byKey[uid] = p;
                 added++;
               }
             });
@@ -971,60 +981,136 @@
   }
 
   /* ---------- rendering results ---------- */
-  // Which major email client a proof belongs to (for the Client filter).
-  function clientFamily(name) { var s = (name || "").toLowerCase(); if (/gmail/.test(s)) return "gmail"; if (/outlook/.test(s)) return "outlook"; if (/apple\s*mail/.test(s)) return "apple"; if (/yahoo/.test(s)) return "yahoo"; return "other"; }
+  // Which email client a proof belongs to (for the Client filter). Mailgun names the
+  // clients: Gmail App, Gmail.com, Outlook (2016-2024/App/.com), Microsoft365.com,
+  // Apple Mail, iPhone (= Apple Mail on iPhone), Yahoo.com. Map iPhone -> Apple Mail and
+  // Microsoft 365 -> Outlook so those don't fall through.
+  function clientFamily(name) {
+    var s = (name || "").toLowerCase();
+    if (/gmail/.test(s)) return "gmail";
+    if (/outlook|microsoft ?365|microsoft365|office ?365|\bm365\b/.test(s)) return "outlook";
+    if (/apple ?mail|iphone|ipad/.test(s)) return "apple";
+    if (/yahoo/.test(s)) return "yahoo";
+    return "other";
+  }
   // Which OS a proof ran on (for the OS filter), parsed from name + os label.
   function osFamily(c) { var s = ((c.os || "") + " " + (c.name || "")).toLowerCase(); if (/win(dows| ?\d|10|11)?\b|windows/.test(s)) return "windows"; if (/ipad|iphone|ios/.test(s)) return "ios"; if (/android|pixel|galaxy|samsung/.test(s)) return "android"; if (/mac ?os|macos|osx|os x/.test(s)) return "macos"; return "other"; }
-  function visible(c) {
-    if (S.cat !== "all" && c.cat !== S.cat) return false;
-    if (S.os !== "all" && osFamily(c) !== S.os) return false;
-    if (S.client !== "all" && clientFamily(c.name) !== S.client) return false;
+  // Device bucket for grouping + the Device filter. Mailgun tags each proof with a
+  // category ("Web" = webmail, "Application" = native app); within apps, the OS splits
+  // desktop (Windows/macOS) from mobile (Android/iOS). Falls back to name/os heuristics
+  // when the category field is absent.
+  function deviceFamily(c) {
+    var cat = (c.category || "").toLowerCase();
+    if (cat === "web") return "web";
+    if (cat === "application") { var o = osFamily(c); return (o === "windows" || o === "macos") ? "desktop" : "mobile"; }
+    return categorize(c.name, c.os);
+  }
+  // Which browser rendered a webmail proof (Chrome/Edge/Firefox). Native apps render
+  // without a browser and return "". Parsed from the display label and the Mailgun id
+  // (e.g. "Gmail.com Chrome", "gmailcom-dm_chrcurrent_win10").
+  function browserFamily(c) {
+    var s = ((c.display || "") + " " + (c.cid || "")).toLowerCase();
+    if (/chrome|chrcurrent/.test(s)) return "chrome";
+    if (/edge|edgcurrent|edgecurrent/.test(s)) return "edge";
+    if (/firefox|ffcurrent|\bff\b|_ff_/.test(s)) return "firefox";
+    return "";
+  }
+  function matchQuery(c) {
+    var h = ((c.display || c.name || "") + " " + (c.name || "") + " " + (c.os || "")).toLowerCase();
+    return S.query.toLowerCase().split(/\s+/).every(function (tk) { return !tk || h.indexOf(tk) >= 0; });
+  }
+  // Does a proof pass every active filter EXCEPT the named one? Used to grey out options
+  // in each dropdown that would yield zero results given the other active filters.
+  function matchesExcept(c, except) {
+    if (except !== "client" && S.client !== "all" && clientFamily(c.name) !== S.client) return false;
+    if (except !== "cat" && S.cat !== "all" && deviceFamily(c) !== S.cat) return false;
+    if (except !== "os" && S.os !== "all" && osFamily(c) !== S.os) return false;
+    if (except !== "browser" && S.browser !== "all" && browserFamily(c) !== S.browser) return false;
     if (S.darkOnly && !c.dark) return false;
+    if (S.query && !matchQuery(c)) return false;
     return true;
   }
+  function visible(c) { return matchesExcept(c, "__none__"); }
   function visibleList() { return S.data.filter(visible); }
+
+  // Each filter dropdown: the family function, the option order, and display labels.
+  var FAM = {
+    cat: { fn: deviceFamily, order: ["mobile", "desktop", "web"], label: { mobile: "Mobile apps", desktop: "Desktop apps", web: "Webmail" } },
+    os: { fn: osFamily, order: ["windows", "macos", "android", "ios", "other"], label: { windows: "Windows", macos: "macOS", android: "Android", ios: "iOS", other: "Other" } },
+    client: { fn: function (c) { return clientFamily(c.name); }, order: ["gmail", "outlook", "apple", "yahoo", "other"], label: { gmail: "Gmail", outlook: "Outlook", apple: "Apple Mail", yahoo: "Yahoo", other: "Other" } },
+    browser: { fn: browserFamily, order: ["chrome", "edge", "firefox"], label: { chrome: "Chrome", edge: "Edge", firefox: "Firefox" } }
+  };
+  var FILTER_IDS = { cat: "fDevice", os: "fOS", client: "fClient", browser: "fBrowser" };
+  function buildOne(key) {
+    var def = FAM[key]; var sel = root.getElementById(FILTER_IDS[key]); if (!sel) return;
+    var present = {}; S.data.forEach(function (c) { var v = def.fn(c); if (v) present[v] = 1; });
+    var html = '<option value="all">All</option>';
+    def.order.forEach(function (v) {
+      if (!present[v]) return;
+      var ok = S.data.some(function (c) { return def.fn(c) === v && matchesExcept(c, key); });
+      html += '<option value="' + v + '"' + (ok ? "" : " disabled") + ">" + esc(def.label[v] || v) + "</option>";
+    });
+    sel.innerHTML = html;
+    sel.value = S[key];
+    if (sel.value !== S[key]) sel.value = "all"; // selected value no longer present
+  }
+  function filtersActive() { return S.cat !== "all" || S.os !== "all" || S.client !== "all" || S.browser !== "all" || S.darkOnly || !!S.query; }
+  function buildFilters() {
+    buildOne("cat"); buildOne("os"); buildOne("client"); buildOne("browser");
+    var cl = root.getElementById("fClear"); if (cl) cl.hidden = !S.query;
+    var si = root.getElementById("fSearch"); if (si && si.value !== S.query) si.value = S.query;
+    var dk = root.getElementById("darkOnly"); if (dk) dk.checked = S.darkOnly;
+    var rs = root.getElementById("fReset"); if (rs) rs.disabled = !filtersActive();
+  }
+  function resetFilters() {
+    S.cat = "all"; S.os = "all"; S.client = "all"; S.browser = "all"; S.darkOnly = false; S.query = "";
+    var si = root.getElementById("fSearch"); if (si) si.value = "";
+    renderResults();
+  }
 
   function renderResults() {
     setWide(true);
     showResizeControls(); // proofs are in: allow drag-resize + maximize
     var rb = root.getElementById("runBtn"); if (rb) rb.style.display = ""; // reveal Refresh
     $("main").hidden = false; $("empty").hidden = true;
-    if (!S.sel && S.data[0]) S.sel = S.data[0].name + "|" + S.data[0].os;
+    if (!S.sel && S.data[0]) S.sel = S.data[0].uid;
     var g = $("groups"); g.innerHTML = "";
+    var shown = 0;
     GROUPS.forEach(function (gr) {
-      var items = S.data.filter(function (c) { return c.cat === gr[0] && visible(c); });
+      var items = S.data.filter(function (c) { return deviceFamily(c) === gr[0] && visible(c); });
       if (!items.length) return;
+      shown += items.length;
       var sec = D.createElement("section"); sec.className = "group";
-      sec.innerHTML = "<h3>" + gr[1] + "</h3><div class='grid'></div>";
+      sec.innerHTML = "<h3>" + gr[1] + " (" + items.length + ")</h3><div class='grid'></div>";
       var grid = sec.querySelector(".grid");
       items.forEach(function (c) {
-        var key = c.name + "|" + c.os;
+        var key = c.uid;
         var t = D.createElement("div");
         t.className = "tile" + (key === S.sel ? " sel" : "");
         t.setAttribute("role", "button"); t.setAttribute("tabindex", "0"); t.dataset.key = key;
         var tileImg = c.thumb || c.dataUrl; // grid uses the lighter thumbnail when available
-        t.innerHTML = '<div class="thumb">' + (tileImg ? '<img src="' + tileImg + '" alt="" loading="lazy">' : '<div class="state">No image</div>') + '</div><div class="cap"><span class="nm">' + esc(c.name) + '</span><span class="dot"></span><span class="os">' + esc(c.os) + "</span></div>";
+        t.innerHTML = '<div class="thumb">' + (tileImg ? '<img src="' + tileImg + '" alt="" loading="lazy">' : '<div class="state">No image</div>') + '</div><div class="cap"><span class="nm">' + esc(c.display || c.name) + '</span><span class="dot"></span><span class="os">' + esc(c.os) + "</span></div>";
         grid.appendChild(t);
       });
       g.appendChild(sec);
     });
-    // keep the filter dropdowns in sync with current selection
-    var fd = root.getElementById("fDevice"); if (fd) fd.value = S.cat;
-    var fo = root.getElementById("fOS"); if (fo) fo.value = S.os;
-    var fc = root.getElementById("fClient"); if (fc) fc.value = S.client;
+    if (!shown && S.data.length) {
+      g.innerHTML = '<div class="empty" style="padding:48px 16px"><div><p>No proofs match these filters.</p><button class="btn" id="fResetInline" type="button" style="margin-top:10px">Reset filters</button></div></div>';
+    }
+    buildFilters(); // repopulate dropdowns with present values + grey impossible combinations
     if (S.phaseDone) stopJokes(); else if (S.jokeTimer) paintJoke(); // move joke beside the live count, or stop when done
     renderDetail();
   }
 
-  function byKey(key) { return S.data.filter(function (c) { return (c.name + "|" + c.os) === key; })[0]; }
+  function byKey(key) { return S.data.filter(function (c) { return c.uid === key; })[0]; }
   function selectKey(key) { S.sel = key; root.querySelectorAll(".tile").forEach(function (t) { t.classList.toggle("sel", t.dataset.key === key); }); renderDetail(); }
   function step(dir) {
     var vis = visibleList();
-    var i = vis.findIndex(function (c) { return (c.name + "|" + c.os) === S.sel; });
+    var i = vis.findIndex(function (c) { return c.uid === S.sel; });
     if (i < 0) return;
     var n = vis[(i + dir + vis.length) % vis.length];
-    selectKey(n.name + "|" + n.os);
-    var t = root.querySelector('.tile[data-key="' + (n.name + "|" + n.os).replace(/"/g, '\\"') + '"]'); if (t) t.scrollIntoView({ block: "nearest" });
+    selectKey(n.uid);
+    var t = root.querySelector('.tile[data-key="' + String(n.uid).replace(/"/g, '\\"') + '"]'); if (t) t.scrollIntoView({ block: "nearest" });
   }
   function fitDetail() {}
 
@@ -1032,9 +1118,9 @@
     var el = $("detail"); var c = byKey(S.sel);
     if (!c) { el.innerHTML = ""; return; }
     var vis = visibleList();
-    var idx = vis.findIndex(function (x) { return (x.name + "|" + x.os) === S.sel; }) + 1;
+    var idx = vis.findIndex(function (x) { return x.uid === S.sel; }) + 1;
     el.innerHTML =
-      '<div class="d-head"><div><h2>' + esc(c.name) + '</h2><div class="d-os">' + esc(c.os) + "</div></div>" +
+      '<div class="d-head"><div><h2>' + esc(c.display || c.name) + '</h2><div class="d-os">' + esc(c.os) + "</div></div>" +
       '<div class="d-nav"><button type="button" data-step="-1" aria-label="Previous"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><span>' + idx + " / " + vis.length + '</span><button type="button" data-step="1" aria-label="Next"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button></div></div>' +
       (c.dataUrl ? '<div class="d-tools"><button class="btn subtle" type="button" data-viewbrowser>View in browser <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px"><path d="M14 4h6v6M20 4l-9 9M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"/></svg></button></div>' : "") +
       '<div class="d-stage">' + (c.dataUrl ? '<img src="' + c.dataUrl + '" alt="' + esc(c.name) + ' render">' : '<div class="d-msg">No screenshot returned for this client.</div>') + "</div>";
@@ -1059,16 +1145,23 @@
       if (t.closest("#runBtn")) { startPreview(true); return; }   // Refresh: force a fresh test
       if (t.closest("#startBtn")) { startPreview(false); return; } // empty-state: cache-aware
       if (t.closest("#manualBtn")) { loadFromLink($("manualIn").value.trim()); return; }
+      if (t.closest("#fReset") || t.closest("#fResetInline")) { resetFilters(); return; }
+      if (t.closest("#fClear")) { S.query = ""; var si = root.getElementById("fSearch"); if (si) si.value = ""; renderResults(); return; }
       // NOTE: clicking the backdrop or the drawer background does NOT close the panel -
       // only the X (close) button does.
     });
-    // Filter dropdowns (Device / OS / Client) + the dark-mode switch.
+    // Filter dropdowns (Device / OS / Client / Browser) + the dark-mode switch.
     root.addEventListener("change", function (e) {
       var id = e.target && e.target.id;
       if (id === "fDevice") { S.cat = e.target.value; renderResults(); }
       else if (id === "fOS") { S.os = e.target.value; renderResults(); }
       else if (id === "fClient") { S.client = e.target.value; renderResults(); }
+      else if (id === "fBrowser") { S.browser = e.target.value; renderResults(); }
       else if (id === "darkOnly") { S.darkOnly = e.target.checked; renderResults(); }
+    });
+    // Live search: filter the rendered proofs as the user types, combined with the dropdowns.
+    root.addEventListener("input", function (e) {
+      if (e.target && e.target.id === "fSearch") { S.query = e.target.value; renderResults(); }
     });
   }
 

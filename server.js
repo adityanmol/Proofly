@@ -262,7 +262,7 @@ app.get("/api/tests/:id", requireToken, async (req, res) => {
 // Free.fr, Libero, GMX, T-online, AOL...). Configurable via ALLOWED_CLIENTS (comma
 // list of case-insensitive substrings matched against the client name + id + os).
 // Empty/`*` means return everything.
-const MAJOR = (process.env.ALLOWED_CLIENTS || "gmail,outlook,apple mail,yahoo,iphone,ipad")
+const MAJOR = (process.env.ALLOWED_CLIENTS || "*")
   .split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 function isMajorClient(name, id, os) {
   if (!MAJOR.length || MAJOR.indexOf("*") >= 0) return true;
