@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Proofly
 // @namespace    bluecore-campaign-services
-// @version      0.24.14
+// @version      1.0.0
 // @description  See your InsiderOne email rendered across every real email client. One click sends a test through Mailgun Inspect and shows the proofs in-panel. The Mailgun key stays server-side on a proxy.
 // @author       Bluecore Campaign Services
 // @match        https://*.inone.useinsider.com/*
