@@ -54,7 +54,7 @@ const CFG = {
   // the copy bundled in the image if GitHub is unreachable or the token is missing.
   gh: {
     token: process.env.GITHUB_TOKEN || "",
-    repo: process.env.GITHUB_REPO || "TriggerMail/Proofly",
+    repo: process.env.GITHUB_REPO || "adityanmol/Proofly",
     path: process.env.GITHUB_SCRIPT_PATH || "proofly.user.js",
     ref: process.env.GITHUB_REF || "main",
     ttl: parseInt(process.env.SCRIPT_CACHE_SEC || "60", 10),
