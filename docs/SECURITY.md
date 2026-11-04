@@ -1,4 +1,4 @@
-# Proofly security model (v1.1.0)
+# Proofly security model (v1.2.0)
 
 ## What is protected
 Partner email content and its rendered screenshots, the Mailgun account and its credits, and the InsiderOne sessions of the people who install the script.
@@ -26,9 +26,18 @@ Partner email content and its rendered screenshots, the Mailgun account and its 
 
 There is no endpoint that lists tests, and none that takes an arbitrary test id.
 
+## Several people testing the same email at once
+Subject matching alone can't tell apart two emails with the same subject, so the proxy makes sure two of them are never in flight together.
+- A new run is refused with `409 busy` while another run with a conflicting subject is open or waiting for delivery. "Conflicting" means either subject's fixed text could match the other's email. The script waits in line and starts on its own.
+- The hold starts when a run is created. While the user is in InsiderOne's dialog, the panel sends a heartbeat every 30 seconds; without one, the hold lapses after 90 seconds (closed tab, crashed browser).
+- Closing the panel before sending releases the hold at once (`/cancel`). After the user sends (`/sent`), the hold stays until the email arrives and is claimed, or for up to 10 minutes. If the owner's panel is closed by then, the proxy claims the email for the owner's run, so nobody else can get it.
+- If a hold lapsed (for example, the laptop slept) and someone else took the subject, the late send is refused with `409 overlap`, and that run can never claim anything. The user clicks Refresh. Proofs are never mixed up; at worst a test has to be rerun.
+- The cost: when two people test the same subject at the same moment, the second waits about 1 to 2 minutes, and up to 10 minutes if the first person closed the dialog without sending and didn't click Refresh.
+
 ## Known limits (accepted for now)
 - The proxy **can't verify an InsiderOne login**. InsiderOne uses HttpOnly session cookies and has no identity API for third parties, and forwarding those cookies would hand the proxy full session power. Someone who isn't logged in to InsiderOne can still create runs. They would get the inbox address and could render their own HTML, which costs credits (limited by rate limits and alerts). What they can't do is see other people's tests unless they know the exact subject and claim it first. The real fix is an identity check from InsiderOne (see the runbook, Phase 2).
-- Run claims are held in memory, so the service runs with `--max-instances 1`. A restart makes the user click Refresh.
+- Run claims and subject holds are held in memory, so the service runs with `--max-instances 1`. A restart drops the holds, so anyone mid-test should click Refresh. Scaling out needs a shared store such as Firestore or Memorystore first.
+- Rate limits are per IP. Offices behind one NAT address share a limit (300 API calls a minute, 60 new runs an hour); raise `RATE_LIMIT_PER_MIN` and `RUNS_PER_HOUR` if large teams hit it.
 - Signed image links are bearer links for 5 minutes. Don't share them.
 
 ## Reporting

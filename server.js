@@ -14,7 +14,12 @@
  *     only from an allowlist of image hosts, with size and time limits.
  *   - Structured audit log for every run, claim and read (Cloud Logging).
  *
- * Claims are kept in memory, so deploy with --max-instances 1 (setup.sh does this).
+ *   - Same-subject lock: while one run's email (or any email whose subject could match
+ *     it) is in flight, a second conflicting run is refused with 409 "busy" and the
+ *     userscript waits and retries. Two same-subject emails are therefore never in
+ *     flight together, so concurrent users can never receive each other's proofs.
+ *
+ * Claims and locks are kept in memory, so deploy with --max-instances 1 (setup.sh does this).
  *
  * Env vars:
  *   MAILGUN_API_KEY      (required) Mailgun key with the minimum role that can read /v2/preview
@@ -27,10 +32,12 @@
  *   IMG_HOSTS            (optional) comma list of allowed screenshot host suffixes
  *   ALLOWED_CLIENTS      (optional) comma list of client-name substrings to show, "*" = all
  *   RUN_TTL_SEC          (optional) run lifetime, default 1200
+ *   LOCK_OPEN_SEC        (optional) open-run hold without a heartbeat from the panel, default 90
+ *   LOCK_SENT_SEC        (optional) how long a sent run holds its subject waiting for delivery, default 600
  *   TEST_TTL_SEC         (optional) test-read token lifetime, default 3600
  *   IMG_URL_TTL_SEC      (optional) signed image URL lifetime, default 300
- *   RATE_LIMIT_PER_MIN   (optional) API requests per IP per minute, default 120
- *   RUNS_PER_HOUR        (optional) runs per IP per hour, default 30
+ *   RATE_LIMIT_PER_MIN   (optional) API requests per IP per minute, default 300 (offices share one IP)
+ *   RUNS_PER_HOUR        (optional) runs created per IP per hour, default 60
  *   PORT                 (set by Cloud Run, default 8080)
  */
 "use strict";
@@ -57,10 +64,12 @@ const CFG = {
   imgHosts: list("IMG_HOSTS", "images.emailonacid.com,.emailonacid.com,.mailgun.net,.mailgun.com").map((s) => s.toLowerCase()),
   clients: list("ALLOWED_CLIENTS", "*").map((s) => s.toLowerCase()),
   runTtl: intEnv("RUN_TTL_SEC", 1200),
+  lockOpen: intEnv("LOCK_OPEN_SEC", 90),
+  lockSent: intEnv("LOCK_SENT_SEC", 600),
   testTtl: intEnv("TEST_TTL_SEC", 3600),
   imgTtl: intEnv("IMG_URL_TTL_SEC", 300),
-  rateLimit: intEnv("RATE_LIMIT_PER_MIN", 120),
-  runsPerHour: intEnv("RUNS_PER_HOUR", 30),
+  rateLimit: intEnv("RATE_LIMIT_PER_MIN", 300),
+  runsPerHour: intEnv("RUNS_PER_HOUR", 60),
 };
 
 const problems = [];
@@ -174,8 +183,56 @@ const claimsByRun = new Map();
 function pruneClaims() {
   const cutoff = nowSec() - Math.max(CFG.runTtl, CFG.testTtl) - 600;
   for (const [rid, c] of claimsByRun) if (c.at < cutoff) { claimsByRun.delete(rid); claimsByTest.delete(c.testId); }
+  for (const [rid, at] of voided) if (at < cutoff) voided.delete(rid);
 }
 setInterval(pruneClaims, 600000).unref();
+
+// Subject locks: rid -> { rid, iat, f, partner, campaignId, state: "open"|"sent", exp }.
+// Two runs CONFLICT when either one's literal subject fragments could match the other's
+// email. Only one of a conflicting group may be in flight at a time.
+const locks = new Map();
+// Runs whose send overlapped another same-subject run (only possible after a lost hold):
+// they may not claim anything, because their email cannot be told apart.
+const voided = new Map();
+function conflicts(fa, fb) { return subjectMatches(fa, fb.join(" ")) || subjectMatches(fb, fa.join(" ")); }
+
+// Claim the first matching, unclaimed test that arrived after this run started.
+// Returns the test id, or null if it has not arrived yet.
+async function tryClaim(run) {
+  const existing = claimsByRun.get(run.rid);
+  if (existing) return existing.testId;
+  const list = await mgFetch(`/v2/preview/tests?from=${Math.max(0, run.iat - 60)}&results=50&page=1`);
+  const tests = Array.isArray(list) ? list : (list.items || []);
+  const candidates = tests
+    .filter((t) => t && RE_TEST.test(String(t.id || "")))
+    .filter((t) => Number(t.date) >= run.iat - 5)             // sent after the run began
+    .filter((t) => !claimsByTest.has(String(t.id)))            // not someone else's
+    .filter((t) => subjectMatches(run.f, t.subject))           // this run's email
+    .sort((a, b) => Number(a.date) - Number(b.date));          // the first one sent
+  if (!candidates.length) return null;
+  const testId = String(candidates[0].id);
+  if (claimsByTest.has(testId)) return null;
+  claimsByTest.set(testId, run.rid);
+  claimsByRun.set(run.rid, { testId, at: nowSec() });
+  locks.delete(run.rid);                                       // delivered: free the subject
+  log("INFO", "test_claimed", { rid: run.rid, testId, partner: run.partner, campaignId: run.campaignId, otherMatches: candidates.length - 1 });
+  return testId;
+}
+
+// Free locks that are done. A SENT lock is first "settled": if its email has arrived,
+// it is claimed for its OWN run (so the owner still gets it, and nobody else can).
+async function settleLocks(forF) {
+  const t = nowSec();
+  for (const [rid, l] of [...locks]) {
+    if (forF && !conflicts(l.f, forF)) continue;
+    if (l.state === "sent") {
+      try { await tryClaim(l); } catch (e) { /* Mailgun hiccup: keep the lock */ }
+      if (!locks.has(rid)) continue;
+    }
+    if (l.exp <= t) { locks.delete(rid); log("WARNING", "lock_expired", { rid, state: l.state, partner: l.partner }); }
+  }
+}
+setInterval(() => { settleLocks(null).catch(() => {}); }, 60000).unref();
 
 /* ---------------------------------------------------------------- app */
 
@@ -223,8 +280,7 @@ app.get(["/proofly.user.js", "/proofly.meta.js"], (req, res) => {
 });
 
 // 1) Register a run. Called by the userscript from inside InsiderOne BEFORE it sends.
-app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), (req, res) => {
-  if (limited("runs", req.ip, CFG.runsPerHour, 3600000)) { log("WARNING", "run_rate_limited", { ip: req.ip }); return res.status(429).json({ error: "rate_limited" }); }
+app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), async (req, res) => {
   const b = req.body || {};
   const partner = String(b.partner || "").toLowerCase();
   const campaignId = String(b.campaignId || "");
@@ -240,8 +296,19 @@ app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), (req, r
   }
   const frags = fragments(subject);
   if (literalChars(frags) < 6) return res.status(422).json({ error: "subject_not_matchable", message: "The subject needs at least a few words of fixed text so Proofly can find your test safely." });
+  await settleLocks(frags);
+  const held = [...locks.values()].filter((l) => conflicts(l.f, frags));
+  if (held.length) {
+    const since = Math.min(...held.map((l) => l.iat));
+    const wait = Math.max(5, Math.min(...held.map((l) => l.exp)) - nowSec());
+    res.setHeader("Retry-After", String(Math.min(wait, 15)));
+    log("INFO", "run_busy", { ip: req.ip, partner, campaignId, heldBy: held.map((l) => l.rid) });
+    return res.status(409).json({ error: "busy", busySinceSec: nowSec() - since, state: held.some((l) => l.state === "sent") ? "sent" : "open" });
+  }
+  if (limited("runs", req.ip, CFG.runsPerHour, 3600000)) { log("WARNING", "run_rate_limited", { ip: req.ip }); return res.status(429).json({ error: "rate_limited" }); }
   const rid = b64u(crypto.randomBytes(18));
   const iat = nowSec(), exp = iat + CFG.runTtl;
+  locks.set(rid, { rid, iat, f: frags, partner, campaignId, state: "open", exp: iat + CFG.lockOpen });
   const runToken = mint("run", { rid, partner, campaignId, variation, f: frags, iat, exp });
   log("INFO", "run_created", { rid, ip: req.ip, partner, campaignId, variation, insiderUserId: userId || null, subjectHash: sha256(subject).slice(0, 16) });
   res.json({ runId: rid, runToken, inbox: CFG.inbox, expiresAt: exp });
@@ -252,25 +319,52 @@ app.get("/api/runs/:rid/test", api, async (req, res) => {
   const run = verify("run", bearer(req));
   if (!run || run.rid !== req.params.rid) return res.status(401).json({ error: "unauthorized" });
   const issue = (testId) => ({ testId, testToken: mint("test", { rid: run.rid, tid: testId, partner: run.partner, exp: nowSec() + CFG.testTtl }) });
-  const existing = claimsByRun.get(run.rid);
-  if (existing) return res.json(issue(existing.testId));
+  if (voided.has(run.rid)) return res.status(409).json({ error: "overlap", message: "Someone else sent an email with the same subject at the same time, so Proofly can't tell the two apart. Click Refresh to run your test again." });
   try {
-    const list = await mgFetch(`/v2/preview/tests?from=${Math.max(0, run.iat - 60)}&results=50&page=1`);
-    const tests = Array.isArray(list) ? list : (list.items || []);
-    const candidates = tests
-      .filter((t) => t && RE_TEST.test(String(t.id || "")))
-      .filter((t) => Number(t.date) >= run.iat - 5)            // sent after the run began
-      .filter((t) => !claimsByTest.has(String(t.id)))           // not someone else's
-      .filter((t) => subjectMatches(run.f, t.subject))          // this run's email
-      .sort((a, b) => Number(a.date) - Number(b.date));         // the first one sent
-    if (!candidates.length) return res.json({ pending: true });
-    const testId = String(candidates[0].id);
-    if (claimsByTest.has(testId)) return res.json({ pending: true });
-    claimsByTest.set(testId, run.rid);
-    claimsByRun.set(run.rid, { testId, at: nowSec() });
-    log("INFO", "test_claimed", { rid: run.rid, testId, partner: run.partner, campaignId: run.campaignId, ip: req.ip, otherMatches: candidates.length - 1 });
-    res.json(issue(testId));
+    const testId = await tryClaim(run);
+    res.json(testId ? issue(testId) : { pending: true });
   } catch (e) { upstreamError(res, e, { rid: run.rid }); }
+});
+
+// The human clicked Send: hold the subject until the email arrives (or LOCK_SENT_SEC).
+app.post("/api/runs/:rid/sent", api, (req, res) => {
+  const run = verify("run", bearer(req));
+  if (!run || run.rid !== req.params.rid) return res.status(401).json({ error: "unauthorized" });
+  let l = locks.get(run.rid);
+  if (!l && !claimsByRun.has(run.rid)) {
+    // The hold lapsed (e.g. laptop slept). Re-take it only if nobody else holds the subject.
+    const other = [...locks.values()].some((x) => conflicts(x.f, run.f));
+    if (other) {
+      voided.set(run.rid, nowSec());
+      log("WARNING", "run_overlap", { rid: run.rid, partner: run.partner });
+      return res.status(409).json({ error: "overlap", message: "Someone else started a test with the same subject while yours was paused. Click Refresh to run yours again." });
+    }
+    l = { rid: run.rid, iat: run.iat, f: run.f, partner: run.partner, campaignId: run.campaignId, state: "open", exp: 0 };
+    locks.set(run.rid, l);
+  }
+  if (l && l.state === "open") { l.state = "sent"; l.exp = nowSec() + CFG.lockSent; log("INFO", "run_sent", { rid: run.rid, partner: run.partner }); }
+  res.json({ ok: true });
+});
+
+// Heartbeat from the open panel while it waits for the human send. Without it, the hold
+// on the subject lapses after LOCK_OPEN_SEC (closed tab, crashed browser).
+app.post("/api/runs/:rid/hold", api, (req, res) => {
+  const run = verify("run", bearer(req));
+  if (!run || run.rid !== req.params.rid) return res.status(401).json({ error: "unauthorized" });
+  const l = locks.get(run.rid);
+  if (l && l.state === "open") l.exp = nowSec() + CFG.lockOpen;
+  res.json({ ok: !!l });
+});
+
+// The user closed the panel or gave up BEFORE sending: free the subject at once.
+// A run that was already sent keeps its lock until its email is claimed or it expires.
+app.post("/api/runs/:rid/cancel", api, express.json({ limit: "1kb" }), (req, res) => {
+  const run = verify("run", bearer(req));
+  if (!run || run.rid !== req.params.rid) return res.status(401).json({ error: "unauthorized" });
+  const l = locks.get(run.rid);
+  // notSent: the owner is starting over (Refresh), so a "sent" that never happened is released.
+  if (l && (l.state === "open" || (req.body && req.body.notSent === true))) { locks.delete(run.rid); voided.set(run.rid, nowSec()); log("INFO", "run_cancelled", { rid: run.rid, partner: run.partner, state: l.state }); }
+  res.json({ ok: true });
 });
 
 function testAuth(req, res) {
@@ -426,4 +520,4 @@ if (require.main === module) {
   const PORT = intEnv("PORT", 8080);
   app.listen(PORT, () => log("INFO", "listening", { port: PORT, mailgunBase: CFG.base, scriptSha256: SCRIPT_SHA }));
 }
-module.exports = { app, _internals: { fragments, subjectMatches, literalChars, verify, mint, imgHostAllowed } };
+module.exports = { app, _internals: { fragments, subjectMatches, literalChars, verify, mint, imgHostAllowed, conflicts, locks } };

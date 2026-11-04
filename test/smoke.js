@@ -1,6 +1,10 @@
+// Proxy security + concurrency tests. Run: npm test
+// Uses a fake Mailgun on localhost; no real credentials or network.
 const http = require("http");
+const path = require("path");
 const assert = require("assert");
 const now = () => Math.floor(Date.now() / 1000);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TESTS = [];
 const mg = http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");
@@ -11,68 +15,144 @@ const mg = http.createServer((req, res) => {
   if (m && m[2]) return res.end(JSON.stringify({ [m[2]]: { client: "Gmail", os: "Win", screenshots: { default: "https://evil.example.com/a.png" } } }));
   res.statusCode = 404; res.end("{}");
 }).listen(9071);
-Object.assign(process.env, { MAILGUN_API_KEY: "k", SIGNING_SECRET: "s".repeat(40), MAILGUN_INBOX: "qa-x@previews.mailgun.net", PUBLIC_BASE_URL: "http://localhost:9072", MAILGUN_BASE: "http://127.0.0.1:9071", ALLOW_TEST_MAILGUN_BASE: "1", RUNS_PER_HOUR: "5" });
-const { app, _internals: I } = require(require("path").resolve(process.argv[2] || "./server.js"));
+Object.assign(process.env, {
+  MAILGUN_API_KEY: "k", SIGNING_SECRET: "s".repeat(40), MAILGUN_INBOX: "qa-x@previews.mailgun.net",
+  PUBLIC_BASE_URL: "http://localhost:9072", MAILGUN_BASE: "http://127.0.0.1:9071", ALLOW_TEST_MAILGUN_BASE: "1",
+  RUNS_PER_HOUR: "80", RATE_LIMIT_PER_MIN: "5000", LOCK_OPEN_SEC: "2",
+});
+const { app, _internals: I } = require(path.resolve(process.argv[2] || "./server.js"));
 const srv = app.listen(9072);
 const B = "http://127.0.0.1:9072";
 const j = async (p, o) => { const r = await fetch(B + p, o); let b = null; try { b = await r.json(); } catch (e) {} return { s: r.status, b, h: r.headers }; };
-const post = (p, body) => j(p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const post = (p, body, tok) => j(p, { method: "POST", headers: Object.assign({ "content-type": "application/json" }, tok ? { authorization: "Bearer " + tok } : {}), body: JSON.stringify(body || {}) });
+const auth = (t) => ({ headers: { authorization: "Bearer " + t } });
+let seq = 0;
+const deliver = (owner, subject) => { const id = `t${owner}x${++seq}pad000`.replace(/[^A-Za-z0-9_-]/g, ""); TESTS.push({ id, subject, date: now() }); return id; };
+const ownerOf = (testId) => testId.slice(1, testId.indexOf("x"));
+let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); };
+
 (async () => {
-  // unit: subject matching
+  console.log("unit");
   const f = I.fragments("Hi {{ first_name }}, your Spring Sale starts now 🌸");
   assert(I.subjectMatches(f, "[TEST] Hi Aditya, your Spring Sale starts NOW"));
   assert(!I.subjectMatches(f, "Your Autumn Sale starts now"));
   assert(I.literalChars(I.fragments("{{a}} {{b}}")) < 6);
+  ok("subject matching ignores merge tags, rejects different text");
+  assert(I.conflicts(I.fragments("Weekly deals"), I.fragments("Acme weekly deals now")));
+  assert(!I.conflicts(I.fragments("Weekly deals"), I.fragments("New arrivals today")));
+  ok("subjects that could match each other's email are treated as conflicting");
   assert(I.imgHostAllowed("https://images.emailonacid.com/x.png"));
   assert(!I.imgHostAllowed("https://evil.example.com/x.png"));
   assert(!I.imgHostAllowed("http://images.emailonacid.com/x.png"));
   assert(!I.imgHostAllowed("https://images.emailonacid.com.evil.com/x.png"));
-  // old public endpoints are gone
-  assert.equal((await j("/api/tests?sent_after=1")).s, 404);
-  assert.equal((await j("/api/tests/abcdef123")).s, 401);
-  // bad input
-  assert.equal((await post("/api/runs", { partner: "../x", campaignId: "1", subject: "Hello there friends" })).s, 400);
-  assert.equal((await post("/api/runs", { partner: "acme", campaignId: "12", subject: "{{x}}" })).s, 422);
-  // two users, two partners, same minute
+  ok("image host allowlist");
+
+  console.log("access control");
+  assert.equal((await j("/api/tests?sent_after=1")).s, 404); ok("no list-tests endpoint");
+  assert.equal((await j("/api/tests/abcdef123")).s, 401); ok("test read needs a test token");
+  assert.equal((await post("/api/runs", { partner: "../x", campaignId: "1", subject: "Hello there friends" })).s, 400); ok("bad partner rejected");
+  assert.equal((await post("/api/runs", { partner: "acme", campaignId: "12", subject: "{{x}}" })).s, 422); ok("unmatchable subject rejected");
   const a = await post("/api/runs", { partner: "acme", campaignId: "11", subject: "Acme weekly deals", userId: "42" });
   const b = await post("/api/runs", { partner: "globex", campaignId: "22", subject: "Globex new arrivals" });
-  assert.equal(a.s, 200); assert.equal(a.b.inbox, "qa-x@previews.mailgun.net");
-  const auth = (t) => ({ headers: { authorization: "Bearer " + t } });
+  assert.equal(a.s, 200); assert.equal(b.s, 200); assert.equal(a.b.inbox, "qa-x@previews.mailgun.net");
+  ok("different subjects run in parallel");
   assert.deepEqual((await j(`/api/runs/${a.b.runId}/test`, auth(a.b.runToken))).b, { pending: true });
-  TESTS.push({ id: "testOLD000", subject: "Acme weekly deals", date: now() - 600 });   // before the run: ignored
-  TESTS.push({ id: "testGLOBEX1", subject: "Globex new arrivals", date: now() });
-  TESTS.push({ id: "testACME001", subject: "[Test] Acme weekly deals", date: now() });
+  TESTS.push({ id: "testOLD000", subject: "Acme weekly deals", date: now() - 600 });
+  const ga = deliver("G", "Globex new arrivals"), aa = deliver("A", "[Test] Acme weekly deals");
   const ca = await j(`/api/runs/${a.b.runId}/test`, auth(a.b.runToken));
   const cb = await j(`/api/runs/${b.b.runId}/test`, auth(b.b.runToken));
-  assert.equal(ca.b.testId, "testACME001"); assert.equal(cb.b.testId, "testGLOBEX1");
-  // run token of A cannot claim on B's run id; tampered token rejected
+  assert.equal(ca.b.testId, aa); assert.equal(cb.b.testId, ga); ok("each run claims its own email, older emails ignored");
   assert.equal((await j(`/api/runs/${b.b.runId}/test`, auth(a.b.runToken))).s, 401);
   assert.equal((await j(`/api/runs/${a.b.runId}/test`, auth(a.b.runToken.slice(0, -2) + "AA"))).s, 401);
-  // a run token is not a test token, and A cannot read B's test
-  assert.equal((await j(`/api/tests/${ca.b.testId}`, auth(a.b.runToken))).s, 401);
-  assert.equal((await j(`/api/tests/${cb.b.testId}`, auth(ca.b.testToken))).s, 401);
+  assert.equal((await j(`/api/tests/${aa}`, auth(a.b.runToken))).s, 401);
+  assert.equal((await j(`/api/tests/${ga}`, auth(ca.b.testToken))).s, 401);
   assert.equal((await j(`/api/tests/testOLD000`, auth(ca.b.testToken))).s, 401);
-  // a third run with the same subject cannot steal A's already-claimed test
-  const c = await post("/api/runs", { partner: "acme", campaignId: "11", subject: "Acme weekly deals" });
-  assert.deepEqual((await j(`/api/runs/${c.b.runId}/test`, auth(c.b.runToken))).b, { pending: true });
-  // A reads its own test
-  const st = await j(`/api/tests/${ca.b.testId}`, auth(ca.b.testToken)); assert.equal(st.s, 200); assert.equal(st.b.completed, 2);
-  const cl = await j(`/api/tests/${ca.b.testId}/clients`, auth(ca.b.testToken)); assert.equal(cl.s, 200); assert.equal(cl.b.clients.length, 2);
-  const img = cl.b.clients[0].full; assert(img.startsWith("http://localhost:9072/img?"));
-  const ip = new URL(img).search;
-  // signed image: host not on allowlist is refused (SSRF guard); tampering refused
+  ok("tokens cannot be swapped, tampered or reused across tests");
+  const st = await j(`/api/tests/${aa}`, auth(ca.b.testToken)); assert.equal(st.b.completed, 2);
+  const cl = await j(`/api/tests/${aa}/clients`, auth(ca.b.testToken)); assert.equal(cl.b.clients.length, 2);
+  const ip = new URL(cl.b.clients[0].full).search;
   assert.equal((await fetch(B + "/img" + ip)).status, 502);
   assert.equal((await fetch(B + "/img" + ip.replace("kind=full", "kind=thumb"))).status, 403);
   assert.equal((await fetch(B + "/img?test=..&client=x&kind=full&exp=9999999999&sig=a")).status, 400);
-  // script served, no secrets in it; security headers present
+  ok("signed images: tamper refused, non-allowlisted host refused (SSRF guard)");
   const sc = await fetch(B + "/proofly.user.js"); const txt = await sc.text();
   assert.equal(sc.status, 200); assert(!/[0-9a-f]{48}/.test(txt)); assert(!/@previews\.mailgun\.net"/.test(txt));
-  assert.equal(sc.headers.get("x-content-type-options"), "nosniff");
-  // CORS: foreign origin refused
-  assert.equal((await j("/api/runs/x/test", { headers: { origin: "https://evil.com" } })).s, 403);
-  // run creation is rate limited (5/h in this test)
-  let last; for (let i = 0; i < 4; i++) last = await post("/api/runs", { partner: "acme", campaignId: "1", subject: "Rate limit check" });
-  assert.equal(last.s, 429);
-  console.log("ALL SMOKE TESTS PASSED");
+  assert.equal(sc.headers.get("x-content-type-options"), "nosniff"); ok("served script has no secrets");
+  assert.equal((await j("/api/runs/x/test", { headers: { origin: "https://evil.com" } })).s, 403); ok("foreign browser origin refused");
+
+  console.log("same-subject lock");
+  const S1 = "Teleflora Mother's Day bouquet launch";
+  const A = await post("/api/runs", { partner: "tele", campaignId: "100", subject: S1 });
+  const Bq = await post("/api/runs", { partner: "tele", campaignId: "100", subject: S1 });
+  assert.equal(A.s, 200); assert.equal(Bq.s, 409); assert.equal(Bq.b.error, "busy"); ok("second user on the same campaign waits (409 busy)");
+  const other = await post("/api/runs", { partner: "tele", campaignId: "101", subject: "Completely different subject" });
+  assert.equal(other.s, 200); ok("unrelated campaign is not blocked");
+  await post(`/api/runs/${A.b.runId}/sent`, {}, A.b.runToken);
+  assert.equal((await post("/api/runs", { partner: "tele", campaignId: "100", subject: S1 })).s, 409); ok("still busy while A's email is in flight");
+  const aId = deliver("A", S1);
+  const B2 = await post("/api/runs", { partner: "tele", campaignId: "100", subject: S1 });
+  assert.equal(B2.s, 200); ok("B starts as soon as A's email arrives");
+  const bId = deliver("B", S1);
+  const gotB = await j(`/api/runs/${B2.b.runId}/test`, auth(B2.b.runToken));
+  const gotA = await j(`/api/runs/${A.b.runId}/test`, auth(A.b.runToken));
+  assert.equal(gotA.b.testId, aId); assert.equal(gotB.b.testId, bId); ok("A gets A's proofs and B gets B's, even when B polls first");
+  const C = await post("/api/runs", { partner: "tele", campaignId: "100", subject: S1 });
+  await post(`/api/runs/${C.b.runId}/cancel`, {}, C.b.runToken);
+  assert.equal((await post("/api/runs", { partner: "tele", campaignId: "100", subject: S1 + " " })).s, 200); ok("closing the panel before sending frees the subject immediately");
+  const S2 = "Abandoned dialog subject line";
+  assert.equal((await post("/api/runs", { partner: "tele", campaignId: "102", subject: S2 })).s, 200);
+  assert.equal((await post("/api/runs", { partner: "tele", campaignId: "102", subject: S2 })).s, 409);
+  await sleep(3100);
+  const D = await post("/api/runs", { partner: "tele", campaignId: "102", subject: S2 });
+  assert.equal(D.s, 200); ok("a run whose panel stopped sending heartbeats releases the subject");
+  const H = await post("/api/runs", { partner: "tele", campaignId: "103", subject: "Heartbeat keeps the hold" });
+  for (let i = 0; i < 3; i++) { await sleep(1000); await post(`/api/runs/${H.b.runId}/hold`, {}, H.b.runToken); }
+  assert.equal((await post("/api/runs", { partner: "tele", campaignId: "103", subject: "Heartbeat keeps the hold" })).s, 409); ok("heartbeats keep the hold while the user is still in the dialog");
+  const S4 = "Laptop went to sleep mid test";
+  const L1 = await post("/api/runs", { partner: "tele", campaignId: "104", subject: S4 });
+  await sleep(3100);
+  const L2 = await post("/api/runs", { partner: "tele", campaignId: "104", subject: S4 });
+  assert.equal(L2.s, 200);
+  assert.equal((await post(`/api/runs/${L1.b.runId}/sent`, {}, L1.b.runToken)).s, 409);
+  deliver("L", S4);
+  assert.equal((await j(`/api/runs/${L1.b.runId}/test`, auth(L1.b.runToken))).s, 409);
+  ok("a send after a lost hold that overlaps someone else is refused, never mixed up");
+  const S5 = "Owner refresh after a fake send";
+  const R1 = await post("/api/runs", { partner: "tele", campaignId: "105", subject: S5 });
+  await post(`/api/runs/${R1.b.runId}/sent`, {}, R1.b.runToken);
+  await post(`/api/runs/${R1.b.runId}/cancel`, { notSent: true }, R1.b.runToken);
+  assert.equal((await post("/api/runs", { partner: "tele", campaignId: "105", subject: S5 })).s, 200); ok("Refresh after a dialog closed without sending releases the subject");
+
+  console.log("10 users, same campaign, random timing");
+  const S3 = "Spring sale: 20% off everything";
+  const users = Array.from({ length: 10 }, (_, i) => ({ name: "U" + i, state: "start" }));
+  let guard = 0;
+  while (users.some((u) => u.state !== "done") && guard++ < 2000) {
+    const u = users[Math.floor(Math.random() * users.length)];
+    if (u.state === "start") {
+      const r = await post("/api/runs", { partner: "tele", campaignId: "200", subject: S3 });
+      if (r.s === 200) { u.run = r.b; u.state = Math.random() < 0.5 ? "sent" : "opened"; if (u.state === "sent") await post(`/api/runs/${u.run.runId}/sent`, {}, u.run.runToken); }
+      else assert.equal(r.s, 409);
+    } else if (u.state === "opened") {
+      if (Math.random() < 0.5) { await post(`/api/runs/${u.run.runId}/hold`, {}, u.run.runToken); continue; }
+      const r = await post(`/api/runs/${u.run.runId}/sent`, {}, u.run.runToken);
+      u.state = r.s === 200 ? "sent" : "start";
+    } else if (u.state === "sent") {
+      if (Math.random() < 0.5) { u.mine = deliver(u.name, "[Test] " + S3); u.state = "delivered"; }
+    } else if (u.state === "delivered") {
+      const r = await j(`/api/runs/${u.run.runId}/test`, auth(u.run.runToken));
+      if (r.b && r.b.testId) { u.got = r.b.testId; u.state = "done"; }
+    }
+  }
+  assert(users.every((u) => u.state === "done"), "all users finished");
+  users.forEach((u) => assert.equal(ownerOf(u.got), u.name, `${u.name} got ${u.got}`));
+  assert.equal(new Set(users.map((u) => u.got)).size, 10);
+  ok("all 10 users got their own proofs, no swaps, no duplicates");
+
+  console.log("rate limit");
+  let last, n = 0; do { last = await post("/api/runs", { partner: "rl", campaignId: String(++n), subject: "Rate limit check number " + n + " words" }); } while (last.s === 200 && n < 100);
+  assert.equal(last.s, 429); ok("run creation is rate limited per IP");
+
+  console.log(`ALL ${passed} CHECKS PASSED`);
   srv.close(); mg.close(); process.exit(0);
 })().catch((e) => { console.error("FAILED:", e); process.exit(1); });

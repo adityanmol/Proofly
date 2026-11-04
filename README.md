@@ -36,6 +36,7 @@ InsiderOne (editor/launch)  --click-->  Proofly registers a short-lived run with
                                          (partner, campaign, subject)
 You tick "Authorized" and click Send  -->  InsiderOne sends the test to the Mailgun inbox
 Proxy  --claims the ONE matching test for this run-->  returns a token for that test only
+         (if someone is already testing the same subject, you wait in line for a minute or two)
 InsiderOne panel  shows the proofs from short-lived signed image links
 ```
 
