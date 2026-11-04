@@ -1,0 +1,32 @@
+name: security
+on:
+  pull_request:
+  push:
+    branches: [main, pre-prod]
+permissions:
+  contents: read
+jobs:
+  secrets-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: node --check server.js && node --check proofly.user.js
+      - run: npm test
+      - name: no secrets in the userscript
+        run: |
+          ! grep -nE '[0-9a-f]{32,}|@previews\.mailgun\.net"|PROXY_TOKEN' proofly.user.js
+      - run: npm audit --omit=dev --audit-level=high

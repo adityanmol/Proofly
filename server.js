@@ -1,337 +1,429 @@
 /**
- * Mailgun Inspect (Email Preview) read-only proxy.
+ * Proofly proxy (Mailgun Inspect read-only bridge) - security-hardened build.
  *
- * Why this exists: a Tampermonkey userscript runs in the browser and cannot hold a
- * secret. This tiny service holds the Mailgun API key server-side (from an env var,
- * backed by Secret Manager on Cloud Run) and exposes only three read endpoints to the
- * userscript, so the key is never shipped to any browser.
+ * Trust model (see SECURITY.md for the full threat model):
+ *   - The Mailgun API key, the Mailgun Inspect inbox address and the signing secret live
+ *     ONLY on this server (Secret Manager). The userscript carries NO secret.
+ *   - Access is bound to a "run": the userscript, running inside a logged-in InsiderOne
+ *     session, registers a run (partner, campaign, subject) BEFORE it sends the test
+ *     email from InsiderOne. The proxy then hands that run exactly ONE Mailgun test: one
+ *     that arrived after the run started, whose subject matches the run's subject, and
+ *     that no other run has claimed. A caller can never list, browse or pick test ids.
+ *   - Every token is a short-lived HMAC token scoped to one run or one test.
+ *   - Screenshot bytes are streamed through /img via short-lived signed URLs, fetched
+ *     only from an allowlist of image hosts, with size and time limits.
+ *   - Structured audit log for every run, claim and read (Cloud Logging).
  *
- * Security model:
- *   - Mailgun key: server-side only, Basic auth to Mailgun ("api:KEY").
- *   - Script -> proxy auth: a separate PROXY_TOKEN (Bearer). Revocable, read-only,
- *     cheap to rotate. Not the Mailgun key.
- *   - Screenshots: never exposed as Mailgun-auth'd URLs. The client list returns
- *     short-lived HMAC-signed proxy URLs (/img...). /img re-queries Mailgun for the
- *     real image URL (so the client can never point it at an arbitrary host -> no SSRF)
- *     and streams the bytes.
- *   - CORS: browser fetch() is allowed only from the configured origins. The userscript
- *     uses GM_xmlhttpRequest (no Origin header), which is allowed by token alone.
- *   - Rate limiting: simple per-IP+token sliding window.
+ * Claims are kept in memory, so deploy with --max-instances 1 (setup.sh does this).
  *
  * Env vars:
- *   MAILGUN_API_KEY   (required)  read-only Mailgun key
- *   PROXY_TOKEN       (required)  bearer token the userscript sends
- *   SIGNING_SECRET    (required)  HMAC secret for signed image URLs
- *   MAILGUN_BASE      (optional)  https://api.mailgun.net (US, default) or https://api.eu.mailgun.net (EU)
- *   ALLOWED_ORIGINS   (optional)  comma list; supports "*.inone.useinsider.com" wildcards
- *   IMG_URL_TTL_SEC   (optional)  signed image URL lifetime, default 900
- *   RATE_LIMIT_PER_MIN(optional)  default 180
- *   PUBLIC_BASE_URL   (optional)  override the base used to build /img URLs
- *   PORT              (set by Cloud Run, default 8080)
+ *   MAILGUN_API_KEY      (required) Mailgun key with the minimum role that can read /v2/preview
+ *   SIGNING_SECRET       (required) >= 32 random bytes, HMAC secret for all tokens
+ *   MAILGUN_INBOX        (required) the Mailgun Inspect email-in address (never in the script)
+ *   PUBLIC_BASE_URL      (required) https URL of this service, used for signed /img links
+ *   MAILGUN_BASE         (optional) https://api.mailgun.net (default) or https://api.eu.mailgun.net
+ *   ALLOWED_ORIGINS      (optional) browser origins allowed via CORS, default https://*.inone.useinsider.com
+ *   ALLOWED_PARTNERS     (optional) comma list of InsiderOne partner subdomains; empty = any
+ *   IMG_HOSTS            (optional) comma list of allowed screenshot host suffixes
+ *   ALLOWED_CLIENTS      (optional) comma list of client-name substrings to show, "*" = all
+ *   RUN_TTL_SEC          (optional) run lifetime, default 1200
+ *   TEST_TTL_SEC         (optional) test-read token lifetime, default 3600
+ *   IMG_URL_TTL_SEC      (optional) signed image URL lifetime, default 300
+ *   RATE_LIMIT_PER_MIN   (optional) API requests per IP per minute, default 120
+ *   RUNS_PER_HOUR        (optional) runs per IP per hour, default 30
+ *   PORT                 (set by Cloud Run, default 8080)
  */
+"use strict";
 
 const express = require("express");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
-const app = express();
-app.disable("x-powered-by");
-app.set("trust proxy", true);
+/* ------------------------------------------------------------------ config */
+
+function env(name, def) { const v = process.env[name]; return v == null || v === "" ? def : v; }
+function intEnv(name, def) { const n = parseInt(env(name, String(def)), 10); return Number.isFinite(n) && n > 0 ? n : def; }
+function list(name, def) { return env(name, def).split(",").map((s) => s.trim()).filter(Boolean); }
 
 const CFG = {
-  key: process.env.MAILGUN_API_KEY || "",
-  token: process.env.PROXY_TOKEN || "",
-  signing: process.env.SIGNING_SECRET || "",
-  base: (process.env.MAILGUN_BASE || "https://api.mailgun.net").replace(/\/+$/, ""),
-  origins: (process.env.ALLOWED_ORIGINS || "https://*.inone.useinsider.com")
-    .split(",").map((s) => s.trim()).filter(Boolean),
-  imgTtl: parseInt(process.env.IMG_URL_TTL_SEC || "3600", 10),
-  rateLimit: parseInt(process.env.RATE_LIMIT_PER_MIN || "180", 10),
-  publicBase: (process.env.PUBLIC_BASE_URL || "").replace(/\/+$/, ""),
-  // When GITHUB_TOKEN is set, the proxy serves proofly.user.js straight from the private
-  // repo (always-latest), so a `git push` updates everyone - no redeploy. Falls back to
-  // the copy bundled in the image if GitHub is unreachable or the token is missing.
-  gh: {
-    token: process.env.GITHUB_TOKEN || "",
-    repo: process.env.GITHUB_REPO || "adityanmol/Proofly",
-    path: process.env.GITHUB_SCRIPT_PATH || "proofly.user.js",
-    ref: process.env.GITHUB_REF || "main",
-    ttl: parseInt(process.env.SCRIPT_CACHE_SEC || "60", 10),
-  },
+  key: env("MAILGUN_API_KEY", ""),
+  signing: env("SIGNING_SECRET", ""),
+  inbox: env("MAILGUN_INBOX", ""),
+  publicBase: env("PUBLIC_BASE_URL", "").replace(/\/+$/, ""),
+  base: env("MAILGUN_BASE", "https://api.mailgun.net").replace(/\/+$/, ""),
+  origins: list("ALLOWED_ORIGINS", "https://*.inone.useinsider.com"),
+  partners: list("ALLOWED_PARTNERS", "").map((s) => s.toLowerCase()),
+  imgHosts: list("IMG_HOSTS", "images.emailonacid.com,.emailonacid.com,.mailgun.net,.mailgun.com").map((s) => s.toLowerCase()),
+  clients: list("ALLOWED_CLIENTS", "*").map((s) => s.toLowerCase()),
+  runTtl: intEnv("RUN_TTL_SEC", 1200),
+  testTtl: intEnv("TEST_TTL_SEC", 3600),
+  imgTtl: intEnv("IMG_URL_TTL_SEC", 300),
+  rateLimit: intEnv("RATE_LIMIT_PER_MIN", 120),
+  runsPerHour: intEnv("RUNS_PER_HOUR", 30),
 };
 
-for (const req of ["key", "token", "signing"]) {
-  if (!CFG[req]) { console.error(`FATAL: missing required env (${req.toUpperCase()})`); process.exit(1); }
-}
+const problems = [];
+if (!CFG.key) problems.push("MAILGUN_API_KEY");
+if (CFG.signing.length < 32) problems.push("SIGNING_SECRET (>= 32 chars)");
+if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(CFG.inbox)) problems.push("MAILGUN_INBOX");
+if (!/^https:\/\/[^/]+$/.test(CFG.publicBase) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(CFG.publicBase)) problems.push("PUBLIC_BASE_URL (https origin)");
+if (!/^https:\/\/api(\.eu)?\.mailgun\.net$/.test(CFG.base) && !process.env.ALLOW_TEST_MAILGUN_BASE) problems.push("MAILGUN_BASE");
+if (problems.length) { console.error(JSON.stringify({ severity: "CRITICAL", evt: "config_invalid", missing: problems })); process.exit(1); }
 
 const mgAuth = "Basic " + Buffer.from("api:" + CFG.key).toString("base64");
 
-/* ---------------------------------------------------------------- helpers */
+/* ------------------------------------------------------------------ helpers */
 
-function timingSafeEqual(a, b) {
-  const ab = Buffer.from(String(a));
-  const bb = Buffer.from(String(b));
-  if (ab.length !== bb.length) return false;
-  return crypto.timingSafeEqual(ab, bb);
+function log(severity, evt, fields) {
+  console.log(JSON.stringify(Object.assign({ severity, evt, t: new Date().toISOString() }, fields || {})));
 }
+const nowSec = () => Math.floor(Date.now() / 1000);
+const b64u = (buf) => Buffer.from(buf).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+const unb64u = (s) => Buffer.from(String(s).replace(/-/g, "+").replace(/_/g, "/"), "base64");
+const sha256 = (s) => crypto.createHash("sha256").update(String(s)).digest("hex");
+
+function safeEqual(a, b) {
+  const ab = Buffer.from(String(a)), bb = Buffer.from(String(b));
+  return ab.length === bb.length && crypto.timingSafeEqual(ab, bb);
+}
+function hmac(purpose, data) {
+  // Domain-separated HMAC so a token minted for one purpose never verifies for another.
+  return crypto.createHmac("sha256", CFG.signing).update(purpose + "\n" + data).digest();
+}
+function mint(purpose, payload) {
+  const body = b64u(JSON.stringify(payload));
+  return body + "." + b64u(hmac(purpose, body));
+}
+function verify(purpose, token) {
+  const m = /^([A-Za-z0-9_-]{10,4000})\.([A-Za-z0-9_-]{43})$/.exec(String(token || ""));
+  if (!m) return null;
+  if (!safeEqual(m[2], b64u(hmac(purpose, m[1])))) return null;
+  let p; try { p = JSON.parse(unb64u(m[1]).toString("utf8")); } catch (e) { return null; }
+  if (!p || typeof p.exp !== "number" || p.exp < nowSec()) return null;
+  return p;
+}
+function bearer(req) { const m = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization || ""); return m ? m[1] : ""; }
+
+// Identifier formats. Strict allowlists stop path tricks such as ".." reaching other
+// Mailgun API paths (fetch() normalises dot segments).
+const RE_TEST = /^[A-Za-z0-9_-]{6,128}$/;
+const RE_CLIENT = /^(?!\.)(?!.*\.\.)[A-Za-z0-9._-]{1,100}$/;
+const RE_PARTNER = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const RE_DIGITS = /^\d{1,15}$/;
 
 function originAllowed(origin) {
-  if (!origin) return true; // GM_xmlhttpRequest / server-to-server: no Origin header
+  if (!origin) return true; // GM_xmlhttpRequest sends no Origin; auth is the run token
   return CFG.origins.some((pat) => {
-    if (pat === "*") return true;
     if (pat.includes("*")) {
-      const re = new RegExp("^" + pat.replace(/[.]/g, "\\.").replace(/\*/g, "[^.]+") + "$", "i");
+      const re = new RegExp("^" + pat.replace(/[.]/g, "\\.").replace(/\*/g, "[a-z0-9-]+") + "$", "i");
       return re.test(origin);
     }
     return pat.toLowerCase() === origin.toLowerCase();
   });
 }
 
-// CORS: reflect the origin only when it is on the allowlist.
+// Sliding-window limiter keyed by client IP (Cloud Run's front end appends the real IP
+// as the last X-Forwarded-For hop; "trust proxy" = 1 reads exactly that hop).
+const windows = new Map();
+function limited(bucket, key, max, windowMs) {
+  const id = bucket + "|" + key, t = Date.now();
+  const arr = (windows.get(id) || []).filter((x) => t - x < windowMs);
+  arr.push(t); windows.set(id, arr);
+  if (windows.size > 20000) for (const [k, v] of windows) if (!v.length || t - v[v.length - 1] > 3600000) windows.delete(k);
+  return arr.length > max;
+}
+
+async function mgFetch(p) {
+  const r = await fetch(CFG.base + p, {
+    headers: { Authorization: mgAuth, Accept: "application/json" },
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!r.ok) { const e = new Error("mailgun " + r.status); e.status = r.status; throw e; }
+  return r.json();
+}
+function upstreamError(res, e, ctx) {
+  log("ERROR", "upstream_error", Object.assign({ msg: String(e && e.message || e) }, ctx || {}));
+  res.status(502).json({ error: "upstream_error" }); // never echo upstream details
+}
+
+/* ------------------------------------------------------- subject matching */
+
+// The subject the userscript reads from InsiderOne may contain Liquid/merge tags, and
+// the delivered subject may gain a prefix or have emoji rewritten. So match the run's
+// LITERAL text fragments, normalised, in order. A subject with too little literal text
+// cannot be matched safely and is rejected at run creation.
+const TAG_RE = /\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}|\[\[[\s\S]*?\]\]|\{[A-Za-z0-9_.-]+\}/g;
+function norm(s) { return String(s || "").normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(); }
+function fragments(template) {
+  return String(template || "").split(TAG_RE).map(norm).filter((f) => f.replace(/ /g, "").length >= 3);
+}
+function literalChars(frags) { return frags.reduce((n, f) => n + f.replace(/ /g, "").length, 0); }
+function subjectMatches(frags, actual) {
+  const a = norm(actual); let from = 0;
+  for (const f of frags) { const i = a.indexOf(f, from); if (i < 0) return false; from = i + f.length; }
+  return frags.length > 0;
+}
+
+/* ------------------------------------------------------------- run state */
+
+// testId -> runId, runId -> {testId}. One test can be claimed by exactly one run.
+const claimsByTest = new Map();
+const claimsByRun = new Map();
+function pruneClaims() {
+  const cutoff = nowSec() - Math.max(CFG.runTtl, CFG.testTtl) - 600;
+  for (const [rid, c] of claimsByRun) if (c.at < cutoff) { claimsByRun.delete(rid); claimsByTest.delete(c.testId); }
+}
+setInterval(pruneClaims, 600000).unref();
+
+/* ---------------------------------------------------------------- app */
+
+const app = express();
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
 app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Strict-Transport-Security", "max-age=31536000");
+  res.setHeader("X-Frame-Options", "DENY");
   const origin = req.headers.origin;
   if (origin && originAllowed(origin)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
-    res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   }
-  if (req.method === "OPTIONS") return res.sendStatus(204);
+  if (req.method === "OPTIONS") return res.sendStatus(origin && originAllowed(origin) ? 204 : 403);
   next();
 });
 
-// Simple in-memory sliding-window rate limit (per instance; fine for low traffic).
-const hits = new Map();
-function rateLimited(req) {
-  const id = (req.ip || "ip") + "|" + (req.headers.authorization || "anon");
-  const nowMs = Date.now();
-  const arr = (hits.get(id) || []).filter((t) => nowMs - t < 60000);
-  arr.push(nowMs);
-  hits.set(id, arr);
-  if (hits.size > 5000) { for (const [k, v] of hits) if (!v.length || nowMs - v[v.length - 1] > 120000) hits.delete(k); }
-  return arr.length > CFG.rateLimit;
-}
-
-// Token gate for the JSON API (not /img, which is signature-gated, nor /healthz).
-function requireToken(req, res, next) {
-  const origin = req.headers.origin;
-  if (origin && !originAllowed(origin)) return res.status(403).json({ error: "origin_not_allowed" });
-  if (rateLimited(req)) return res.status(429).json({ error: "rate_limited" });
-  const h = req.headers.authorization || "";
-  const m = h.match(/^Bearer\s+(.+)$/i);
-  if (!m || !timingSafeEqual(m[1], CFG.token)) return res.status(401).json({ error: "unauthorized" });
+// API guard: origin check + per-IP rate limit, JSON only, never cached.
+function api(req, res, next) {
+  res.setHeader("Cache-Control", "no-store");
+  if (req.headers.origin && !originAllowed(req.headers.origin)) return res.status(403).json({ error: "origin_not_allowed" });
+  if (limited("api", req.ip, CFG.rateLimit, 60000)) { log("WARNING", "rate_limited", { ip: req.ip, path: req.path }); return res.status(429).json({ error: "rate_limited" }); }
   next();
 }
-
-async function mgFetch(path) {
-  const url = CFG.base + path;
-  const r = await fetch(url, { headers: { Authorization: mgAuth, Accept: "application/json" } });
-  if (!r.ok) { const body = await r.text().catch(() => ""); const e = new Error(`mailgun ${r.status}`); e.status = r.status; e.body = body.slice(0, 300); throw e; }
-  return r.json();
-}
-
-// Short cache of per-test results so /img and /clients do not hammer Mailgun.
-const resultCache = new Map(); // testId -> { t, byClient: {clientId: result} }
-function cacheGet(testId) { const c = resultCache.get(testId); return c && Date.now() - c.t < 120000 ? c : null; }
-
-function firstUrlIn(obj) {
-  if (!obj) return null;
-  if (typeof obj === "string") return /^https?:\/\//.test(obj) ? obj : null;
-  if (Array.isArray(obj)) { for (const v of obj) { const u = firstUrlIn(v); if (u) return u; } return null; }
-  if (typeof obj === "object") { for (const k of Object.keys(obj)) { const u = firstUrlIn(obj[k]); if (u) return u; } }
-  return null;
-}
-
-// Pull the per-client TestResult (the endpoint returns an object keyed by client id).
-async function clientResult(testId, clientId) {
-  const cached = cacheGet(testId);
-  if (cached && cached.byClient[clientId]) return cached.byClient[clientId];
-  const data = await mgFetch(`/v2/preview/tests/${encodeURIComponent(testId)}/results/${encodeURIComponent(clientId)}`);
-  const result = data && typeof data === "object" ? (data[clientId] || Object.values(data)[0]) : null;
-  const store = cached || { t: Date.now(), byClient: {} };
-  store.byClient[clientId] = result;
-  store.t = Date.now();
-  resultCache.set(testId, store);
-  return result;
-}
-
-function imageUrlFor(result, kind) {
-  if (!result) return null;
-  var shots = result.screenshots || {};
-  // screenshots.default is the full-resolution image (QA grade). full_thumbnail is a
-  // downscaled full-length image; thumbnail is the small cropped one.
-  var fullRes = shots.default || firstUrlIn(shots) || result.full_thumbnail || result.fullthumbnail;
-  var thumb = result.thumbnail || result.full_thumbnail || result.fullthumbnail || firstUrlIn(shots);
-  return kind === "thumb" ? (thumb || fullRes) : (fullRes || thumb);
-}
-
-function signImg(req, testId, clientId, kind) {
-  const exp = Math.floor(Date.now() / 1000) + CFG.imgTtl;
-  const payload = `${testId}.${clientId}.${kind}.${exp}`;
-  const sig = crypto.createHmac("sha256", CFG.signing).update(payload).digest("hex");
-  const base = CFG.publicBase || `${req.headers["x-forwarded-proto"] || req.protocol}://${req.headers.host}`;
-  const q = new URLSearchParams({ test: testId, client: clientId, kind, exp: String(exp), sig });
-  return `${base}/img?${q.toString()}`;
-}
-
-/* ---------------------------------------------------------------- routes */
 
 app.get("/healthz", (req, res) => res.json({ ok: true }));
 
-// Serve the Proofly userscript so Tampermonkey can install and auto-update from one
-// stable URL (the repo is private, so a GitHub raw URL would need auth it can't send).
-// Public on purpose: the script carries only the scoped, revocable proxy token.
-//
-// Source of truth: if GITHUB_TOKEN is set, we fetch the latest proofly.user.js from the
-// private repo (cached briefly), so `git push` updates everyone with no redeploy. If that
-// fails or no token is set, we serve the copy bundled in the image.
-let _scriptCache = { body: null, t: 0 };
-async function loadScript() {
-  if (_scriptCache.body && Date.now() - _scriptCache.t < CFG.gh.ttl * 1000) return _scriptCache.body;
-  if (CFG.gh.token) {
-    try {
-      const url = `https://api.github.com/repos/${CFG.gh.repo}/contents/${CFG.gh.path.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(CFG.gh.ref)}`;
-      const r = await fetch(url, {
-        headers: {
-          Authorization: "Bearer " + CFG.gh.token,
-          Accept: "application/vnd.github.raw+json",
-          "User-Agent": "proofly-proxy",
-          "X-GitHub-Api-Version": "2022-11-28",
-        },
-      });
-      if (r.ok) { const body = await r.text(); _scriptCache = { body, t: Date.now() }; return body; }
-    } catch (e) { /* fall through to bundled copy */ }
-  }
-  try {
-    const body = fs.readFileSync(path.join(__dirname, "proofly.user.js"), "utf8");
-    _scriptCache = { body, t: Date.now() };
-    return body;
-  } catch (e) { return null; }
-}
-app.get(["/proofly.user.js", "/proofly.meta.js"], async (req, res) => {
-  const full = await loadScript();
-  if (!full) return res.status(500).end("script unavailable");
-  let body = full;
-  if (req.path.endsWith(".meta.js")) {
-    // Tampermonkey fetches *.meta.js for quick update checks: just the metadata block.
-    const m = full.match(/\/\/ ==UserScript==[\s\S]*?\/\/ ==\/UserScript==/);
-    if (m) body = m[0];
-  }
+// The userscript is served ONLY from the reviewed copy baked into this image. There is
+// no live pull from GitHub: a release requires a reviewed merge AND a redeploy.
+let SCRIPT = null;
+try { SCRIPT = fs.readFileSync(path.join(__dirname, "proofly.user.js"), "utf8"); } catch (e) { SCRIPT = null; }
+const SCRIPT_META = SCRIPT ? ((SCRIPT.match(/\/\/ ==UserScript==[\s\S]*?\/\/ ==\/UserScript==/) || [SCRIPT])[0]) : null;
+const SCRIPT_SHA = SCRIPT ? sha256(SCRIPT) : "";
+app.get(["/proofly.user.js", "/proofly.meta.js"], (req, res) => {
+  if (!SCRIPT) return res.status(404).end("not found");
   res.type("application/javascript; charset=utf-8");
-  res.setHeader("Cache-Control", "public, max-age=" + CFG.gh.ttl);
-  res.send(body);
+  res.setHeader("Cache-Control", "public, max-age=300");
+  res.setHeader("X-Script-SHA256", SCRIPT_SHA);
+  res.send(req.path.endsWith(".meta.js") ? SCRIPT_META : SCRIPT);
 });
 
-// 1) Find the newest preview test created at/after sent_after (unix seconds or ms).
-//    Optional subject filter (case-insensitive contains).
-app.get("/api/tests", requireToken, async (req, res) => {
+// 1) Register a run. Called by the userscript from inside InsiderOne BEFORE it sends.
+app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), (req, res) => {
+  if (limited("runs", req.ip, CFG.runsPerHour, 3600000)) { log("WARNING", "run_rate_limited", { ip: req.ip }); return res.status(429).json({ error: "rate_limited" }); }
+  const b = req.body || {};
+  const partner = String(b.partner || "").toLowerCase();
+  const campaignId = String(b.campaignId || "");
+  const variation = b.variation == null || b.variation === "" ? "" : String(b.variation);
+  const subject = typeof b.subject === "string" ? b.subject.slice(0, 500) : "";
+  const userId = b.userId == null || b.userId === "" ? "" : String(b.userId);
+  if (!RE_PARTNER.test(partner) || !RE_DIGITS.test(campaignId) || (variation && !RE_DIGITS.test(variation)) || (userId && !RE_DIGITS.test(userId))) {
+    return res.status(400).json({ error: "bad_request" });
+  }
+  if (CFG.partners.length && !CFG.partners.includes(partner)) {
+    log("WARNING", "partner_not_allowed", { ip: req.ip, partner });
+    return res.status(403).json({ error: "partner_not_allowed" });
+  }
+  const frags = fragments(subject);
+  if (literalChars(frags) < 6) return res.status(422).json({ error: "subject_not_matchable", message: "The subject needs at least a few words of fixed text so Proofly can find your test safely." });
+  const rid = b64u(crypto.randomBytes(18));
+  const iat = nowSec(), exp = iat + CFG.runTtl;
+  const runToken = mint("run", { rid, partner, campaignId, variation, f: frags, iat, exp });
+  log("INFO", "run_created", { rid, ip: req.ip, partner, campaignId, variation, insiderUserId: userId || null, subjectHash: sha256(subject).slice(0, 16) });
+  res.json({ runId: rid, runToken, inbox: CFG.inbox, expiresAt: exp });
+});
+
+// 2) Claim this run's test. Returns {pending:true} until it arrives.
+app.get("/api/runs/:rid/test", api, async (req, res) => {
+  const run = verify("run", bearer(req));
+  if (!run || run.rid !== req.params.rid) return res.status(401).json({ error: "unauthorized" });
+  const issue = (testId) => ({ testId, testToken: mint("test", { rid: run.rid, tid: testId, partner: run.partner, exp: nowSec() + CFG.testTtl }) });
+  const existing = claimsByRun.get(run.rid);
+  if (existing) return res.json(issue(existing.testId));
   try {
-    let sentAfter = parseInt(req.query.sent_after || "0", 10);
-    if (sentAfter > 1e12) sentAfter = Math.floor(sentAfter / 1000); // ms -> s
-    const subject = (req.query.subject || "").toString().trim().toLowerCase();
-    const fromSec = Math.max(0, (sentAfter || Math.floor(Date.now() / 1000)) - 120);
-    const list = await mgFetch(`/v2/preview/tests?from=${fromSec}&results=50&page=1`);
+    const list = await mgFetch(`/v2/preview/tests?from=${Math.max(0, run.iat - 60)}&results=50&page=1`);
     const tests = Array.isArray(list) ? list : (list.items || []);
-    const matches = tests
-      .filter((t) => !sentAfter || Number(t.date) >= sentAfter - 90)
-      .filter((t) => !subject || String(t.subject || "").toLowerCase().includes(subject))
-      .sort((a, b) => Number(b.date) - Number(a.date));
-    if (!matches.length) return res.json({ pending: true });
-    const t = matches[0];
-    res.json({ testId: t.id, subject: t.subject || "", date: Number(t.date) });
-  } catch (e) { res.status(e.status || 502).json({ error: "mailgun_error", detail: e.message }); }
+    const candidates = tests
+      .filter((t) => t && RE_TEST.test(String(t.id || "")))
+      .filter((t) => Number(t.date) >= run.iat - 5)            // sent after the run began
+      .filter((t) => !claimsByTest.has(String(t.id)))           // not someone else's
+      .filter((t) => subjectMatches(run.f, t.subject))          // this run's email
+      .sort((a, b) => Number(a.date) - Number(b.date));         // the first one sent
+    if (!candidates.length) return res.json({ pending: true });
+    const testId = String(candidates[0].id);
+    if (claimsByTest.has(testId)) return res.json({ pending: true });
+    claimsByTest.set(testId, run.rid);
+    claimsByRun.set(run.rid, { testId, at: nowSec() });
+    log("INFO", "test_claimed", { rid: run.rid, testId, partner: run.partner, campaignId: run.campaignId, ip: req.ip, otherMatches: candidates.length - 1 });
+    res.json(issue(testId));
+  } catch (e) { upstreamError(res, e, { rid: run.rid }); }
 });
 
-// 2) Poll a test's progress.
-app.get("/api/tests/:id", requireToken, async (req, res) => {
-  try {
-    const data = await mgFetch(`/v2/preview/tests/${encodeURIComponent(req.params.id)}`);
-    const completed = data.completed || [];
-    const processing = data.processing || [];
-    const bounced = data.bounced || [];
-    res.json({
-      subject: data.subject || "",
-      completed: completed.length, processing: processing.length, bounced: bounced.length,
-      done: processing.length === 0 && completed.length > 0,
-    });
-  } catch (e) { res.status(e.status || 502).json({ error: "mailgun_error", detail: e.message }); }
-});
-
-// Only return these email clients (keeps QA focused and skips obscure ones like
-// Free.fr, Libero, GMX, T-online, AOL...). Configurable via ALLOWED_CLIENTS (comma
-// list of case-insensitive substrings matched against the client name + id + os).
-// Empty/`*` means return everything.
-const MAJOR = (process.env.ALLOWED_CLIENTS || "*")
-  .split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-function isMajorClient(name, id, os) {
-  if (!MAJOR.length || MAJOR.indexOf("*") >= 0) return true;
-  const hay = ((name || "") + " " + (id || "") + " " + (os || "")).toLowerCase();
-  return MAJOR.some((m) => hay.indexOf(m) >= 0);
+function testAuth(req, res) {
+  const tid = req.params.id;
+  const tok = verify("test", bearer(req));
+  if (!RE_TEST.test(tid) || !tok || tok.tid !== tid || claimsByTest.get(tid) !== tok.rid) {
+    res.status(401).json({ error: "unauthorized" });
+    return null;
+  }
+  return tok;
 }
 
-// 3) List completed clients (filtered to the major ones) with signed screenshot URLs.
-app.get("/api/tests/:id/clients", requireToken, async (req, res) => {
+// Short cache of per-client results so /img and /clients do not hammer Mailgun.
+const resultCache = new Map();
+async function clientResult(testId, clientId) {
+  const c = resultCache.get(testId);
+  const fresh = c && Date.now() - c.t < 120000 ? c : null;
+  if (fresh && fresh.byClient[clientId]) return fresh.byClient[clientId];
+  const data = await mgFetch(`/v2/preview/tests/${encodeURIComponent(testId)}/results/${encodeURIComponent(clientId)}`);
+  const result = data && typeof data === "object" ? (data[clientId] || null) : null;
+  const store = fresh || { t: Date.now(), byClient: {} };
+  store.byClient[clientId] = result; store.t = Date.now();
+  resultCache.set(testId, store);
+  if (resultCache.size > 500) resultCache.delete(resultCache.keys().next().value);
+  return result;
+}
+
+// 3) Progress of the claimed test.
+app.get("/api/tests/:id", api, async (req, res) => {
+  const tok = testAuth(req, res); if (!tok) return;
+  try {
+    const d = await mgFetch(`/v2/preview/tests/${encodeURIComponent(req.params.id)}`);
+    const completed = d.completed || [], processing = d.processing || [], bounced = d.bounced || [];
+    res.json({ subject: String(d.subject || "").slice(0, 500), completed: completed.length, processing: processing.length, bounced: bounced.length, done: processing.length === 0 && completed.length > 0 });
+  } catch (e) { upstreamError(res, e, { testId: req.params.id }); }
+});
+
+function isShownClient(name, id, os) {
+  if (!CFG.clients.length || CFG.clients.includes("*")) return true;
+  const hay = (name + " " + id + " " + os).toLowerCase();
+  return CFG.clients.some((m) => hay.includes(m));
+}
+function signImg(testId, clientId, kind) {
+  const exp = nowSec() + CFG.imgTtl;
+  const sig = b64u(hmac("img", JSON.stringify([testId, clientId, kind, exp])));
+  const q = new URLSearchParams({ test: testId, client: clientId, kind, exp: String(exp), sig });
+  return `${CFG.publicBase}/img?${q.toString()}`;
+}
+
+// 4) Completed clients of the claimed test, with short-lived signed screenshot URLs.
+app.get("/api/tests/:id/clients", api, async (req, res) => {
+  const tok = testAuth(req, res); if (!tok) return;
   const testId = req.params.id;
   try {
     const test = await mgFetch(`/v2/preview/tests/${encodeURIComponent(testId)}`);
-    const ids = test.completed || [];
+    const ids = (test.completed || []).map(String).filter((c) => RE_CLIENT.test(c));
     const out = [];
-    const BATCH = 8; // fetch result metadata in parallel so 100+ clients stay fast
-    for (let i = 0; i < ids.length; i += BATCH) {
-      const slice = ids.slice(i, i + BATCH);
+    for (let i = 0; i < ids.length; i += 8) {
+      const slice = ids.slice(i, i + 8);
       const results = await Promise.all(slice.map((cid) => clientResult(testId, cid).catch(() => null)));
-      for (let j = 0; j < results.length; j++) {
-        const r = results[j], clientId = slice[j];
-        if (!r) continue;
-        const os = r.os || "";
-        const name = r.client || r.display_name || r.displayname || "Client";
-        if (!isMajorClient(name, r.id || clientId, os)) continue; // skip non-major clients
-        const dark = /dark/i.test(os) || /(^|[-_])dm([-_]|$)/i.test(String(r.id || clientId));
+      results.forEach((r, j) => {
+        if (!r) return;
+        const clientId = slice[j];
+        const os = String(r.os || "").slice(0, 120);
+        const name = String(r.client || r.display_name || r.displayname || "Client").slice(0, 120);
+        if (!isShownClient(name, clientId, os)) return;
         out.push({
-          id: String(r.id || clientId),
-          name, display: r.display_name || r.displayname || r.client || "Client",
-          os, category: r.category || "", dark,
-          full: signImg(req, testId, clientId, "full"),
-          thumb: signImg(req, testId, clientId, "thumb"),
+          id: clientId, name, display: String(r.display_name || r.displayname || r.client || "Client").slice(0, 120),
+          os, category: String(r.category || "").slice(0, 40),
+          dark: /dark/i.test(os) || /(^|[-_])dm([-_]|$)/i.test(clientId),
+          full: signImg(testId, clientId, "full"),
+          thumb: signImg(testId, clientId, "thumb"),
         });
-      }
+      });
     }
+    log("INFO", "test_read", { rid: tok.rid, testId, partner: tok.partner, clients: out.length, ip: req.ip });
     res.json({ testId, total: out.length, clients: out });
-  } catch (e) { res.status(e.status || 502).json({ error: "mailgun_error", detail: e.message }); }
+  } catch (e) { upstreamError(res, e, { testId }); }
 });
 
-// Signed screenshot stream. No token needed: the signature authorizes exactly one
-// (test, client, kind) for a limited time. The image URL is resolved from Mailgun's
-// own response, never from caller input, so there is no SSRF surface.
+function imageUrlFor(result, kind) {
+  if (!result) return null;
+  const shots = result.screenshots || {};
+  const full = shots.default || result.full_thumbnail || result.fullthumbnail;
+  const thumb = result.thumbnail || result.full_thumbnail || result.fullthumbnail;
+  const u = kind === "thumb" ? (thumb || full) : (full || thumb);
+  return typeof u === "string" ? u : null;
+}
+function imgHostAllowed(u) {
+  let url; try { url = new URL(u); } catch (e) { return false; }
+  if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) return false;
+  const h = url.hostname.toLowerCase();
+  return CFG.imgHosts.some((p) => (p.startsWith(".") ? h.endsWith(p) : h === p));
+}
+const MAX_IMG_BYTES = 20 * 1024 * 1024;
+
+// 5) Signed screenshot stream. The URL is resolved from Mailgun's own response, only
+//    allowlisted https hosts are fetched (each redirect re-checked), with a byte cap.
 app.get("/img", async (req, res) => {
+  res.setHeader("Cache-Control", "private, max-age=" + CFG.imgTtl);
+  if (limited("img", req.ip, CFG.rateLimit * 4, 60000)) return res.status(429).end();
+  const { test, client, kind, exp, sig } = req.query;
+  if (typeof test !== "string" || typeof client !== "string" || typeof exp !== "string" || typeof sig !== "string" ||
+      !RE_TEST.test(test) || !RE_CLIENT.test(client) || (kind !== "full" && kind !== "thumb") || !RE_DIGITS.test(exp)) {
+    return res.status(400).end("bad request");
+  }
+  if (nowSec() > Number(exp)) return res.status(410).end("expired");
+  if (!safeEqual(sig, b64u(hmac("img", JSON.stringify([test, client, kind, Number(exp)]))))) return res.status(403).end("bad signature");
   try {
-    const { test, client, kind, exp, sig } = req.query;
-    if (!test || !client || !kind || !exp || !sig) return res.status(400).end("bad request");
-    if (Math.floor(Date.now() / 1000) > Number(exp)) return res.status(410).end("expired");
-    const expect = crypto.createHmac("sha256", CFG.signing).update(`${test}.${client}.${kind}.${exp}`).digest("hex");
-    if (!timingSafeEqual(sig, expect)) return res.status(403).end("bad signature");
-
-    const result = await clientResult(String(test), String(client));
-    const imgUrl = imageUrlFor(result, kind === "thumb" ? "thumb" : "full");
-    if (!imgUrl) return res.status(404).end("no image");
-
-    // These are signed public CDN URLs (images.emailonacid.com) with bot/hotlink
-    // protection, so a bare server-side fetch gets 403. Send a browser User-Agent and a
-    // Mailgun Referer (NOT the Mailgun auth header - that is for the API, not the CDN).
-    const imgHeaders = {
-      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-      "Referer": "https://app.mailgun.com/",
-      "Accept": "image/avif,image/webp,image/apng,image/png,image/*,*/*;q=0.8",
-    };
-    let upstream = await fetch(imgUrl, { redirect: "follow", headers: imgHeaders });
-    if (!upstream.ok) return res.status(502).end("upstream " + upstream.status);
-    res.setHeader("Content-Type", upstream.headers.get("content-type") || "image/png");
-    res.setHeader("Cache-Control", "private, max-age=600");
-    const buf = Buffer.from(await upstream.arrayBuffer());
-    res.end(buf);
-  } catch (e) { res.status(502).end("error"); }
+    let target = imageUrlFor(await clientResult(test, client), kind);
+    if (!target) return res.status(404).end("no image");
+    let upstream = null;
+    for (let hop = 0; hop < 4; hop++) {
+      if (!imgHostAllowed(target)) { log("WARNING", "img_host_blocked", { host: (() => { try { return new URL(target).hostname; } catch (e) { return "invalid"; } })(), testId: test }); return res.status(502).end("blocked"); }
+      upstream = await fetch(target, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(20000),
+        headers: {
+          // The screenshot CDN rejects bare server fetches; present as a browser coming from Mailgun.
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+          "Referer": "https://app.mailgun.com/",
+          "Accept": "image/avif,image/webp,image/png,image/*;q=0.8",
+        },
+      });
+      if (upstream.status >= 300 && upstream.status < 400 && upstream.headers.get("location")) {
+        target = new URL(upstream.headers.get("location"), target).toString();
+        continue;
+      }
+      break;
+    }
+    if (!upstream || !upstream.ok) return res.status(502).end("upstream");
+    const ct = (upstream.headers.get("content-type") || "").toLowerCase();
+    if (!/^image\/(png|jpeg|jpg|webp|gif|avif)\b/.test(ct)) return res.status(502).end("not an image");
+    const len = Number(upstream.headers.get("content-length") || 0);
+    if (len > MAX_IMG_BYTES) return res.status(502).end("too large");
+    const chunks = []; let total = 0;
+    for await (const chunk of upstream.body) {
+      total += chunk.length;
+      if (total > MAX_IMG_BYTES) return res.status(502).end("too large");
+      chunks.push(chunk);
+    }
+    res.setHeader("Content-Type", ct.split(";")[0]);
+    res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    res.end(Buffer.concat(chunks));
+  } catch (e) { log("ERROR", "img_error", { msg: String(e && e.message || e), testId: test }); if (!res.headersSent) res.status(502).end("error"); }
 });
 
-const PORT = parseInt(process.env.PORT || "8080", 10);
-app.listen(PORT, () => console.log(`mailgun-inspect-proxy listening on :${PORT} (base ${CFG.base})`));
+app.use((req, res) => res.status(404).json({ error: "not_found" }));
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => { log("ERROR", "unhandled", { msg: String(err && err.message || err) }); res.status(err.status === 413 || err.type === "entity.parse.failed" ? 400 : 500).json({ error: "bad_request" }); });
+
+if (require.main === module) {
+  const PORT = intEnv("PORT", 8080);
+  app.listen(PORT, () => log("INFO", "listening", { port: PORT, mailgunBase: CFG.base, scriptSha256: SCRIPT_SHA }));
+}
+module.exports = { app, _internals: { fragments, subjectMatches, literalChars, verify, mint, imgHostAllowed } };

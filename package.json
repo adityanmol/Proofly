@@ -1,16 +1,18 @@
 {
   "name": "mailgun-inspect-proxy",
-  "version": "1.0.0",
-  "description": "Read-only proxy for the Mailgun Inspect (Email Preview) API. Holds the Mailgun key server-side so it is never exposed to the browser. Used by the InsiderOne Email Client Preview userscript.",
+  "version": "1.1.0",
+  "description": "Proofly proxy: read-only bridge to the Mailgun Inspect (Email Preview) API. Holds all secrets server-side; access is bound to per-run tokens created from inside InsiderOne.",
   "main": "server.js",
   "type": "commonjs",
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node test/smoke.js ./server.js"
   },
   "dependencies": {
     "express": "^4.21.2"
-  }
+  },
+  "private": true
 }
