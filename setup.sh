@@ -28,8 +28,16 @@ gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
   artifactregistry.googleapis.com secretmanager.googleapis.com >/dev/null
 
 # --- inputs (hidden) ---
-read -rsp "Mailgun API key (least-privilege role that can read Email Preview; hidden): " MG_KEY; echo
-[ -n "${MG_KEY:-}" ] || { echo "No key entered. Aborting."; exit 1; }
+KEEP_KEY=0
+read -rsp "Mailgun API key (least-privilege role that can read Email Preview; hidden; press Enter to keep the key already stored in Secret Manager): " MG_KEY; echo
+if [ -z "${MG_KEY:-}" ]; then
+  if gcloud secrets describe MAILGUN_API_KEY >/dev/null 2>&1; then
+    MG_KEY="$(gcloud secrets versions access latest --secret=MAILGUN_API_KEY)"; KEEP_KEY=1
+    echo "Keeping the stored Mailgun key (not shown). Rotate it soon: the old key was exposed in git history."
+  else
+    echo "No key entered and none stored yet. Aborting."; exit 1
+  fi
+fi
 read -rsp "Mailgun Inspect inbox address (…@previews.mailgun.net; hidden): " MG_INBOX; echo
 [[ "$MG_INBOX" =~ ^[^@[:space:]]+@previews\.mailgun\.net$ ]] || { echo "That is not a previews.mailgun.net address. Aborting."; exit 1; }
 
@@ -53,7 +61,7 @@ put_secret () {
     gcloud secrets create "$name" --replication-policy=automatic --data-file=- >/dev/null
   fi
 }
-printf '%s' "$MG_KEY"   | put_secret MAILGUN_API_KEY
+[ "$KEEP_KEY" = "1" ] || printf '%s' "$MG_KEY" | put_secret MAILGUN_API_KEY
 printf '%s' "$MG_INBOX" | put_secret MAILGUN_INBOX
 openssl rand -hex 32 | tr -d '\n' | put_secret SIGNING_SECRET
 unset MG_KEY MG_INBOX
