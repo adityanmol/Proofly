@@ -79,6 +79,13 @@ PUBLIC_BASE_URL="https://${SERVICE}-${PROJ_NUM}.${REGION}.run.app"
 if [ "$SECRETS_MODE" = "plaintext" ]; then
   echo "SECRETS_MODE=plaintext: values go into the Cloud Run service settings (readable by project viewers)."
   SIGNING="$(openssl rand -hex 32)"
+  # Cloud Run refuses to turn a Secret Manager reference into a plain value in one step, so
+  # drop any references first. This may report a failed revision (the code cannot start
+  # without the key); that is expected and harmless: traffic stays on the current revision.
+  if gcloud run services describe "$SERVICE" --region "$REGION" --format=json 2>/dev/null | grep -q '"secretKeyRef"'; then
+    echo "Removing Secret Manager references left on the service (a 'failed' message here is expected)..."
+    gcloud run services update "$SERVICE" --region "$REGION" --clear-secrets --quiet >/dev/null 2>&1 || true
+  fi
   echo "Deploying (build ~2-3 min)..."
   # "^|^" makes | the separator, because the inbox address contains "@" and keys may contain ",".
   # --clear-secrets drops any Secret Manager references left by an earlier attempt.
