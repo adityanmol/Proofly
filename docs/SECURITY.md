@@ -1,4 +1,4 @@
-# Proofly security model (v1.2.0)
+# Proofly security model (v1.2.1)
 
 ## What is protected
 Partner email content and its rendered screenshots, the Mailgun account and its credits, and the InsiderOne sessions of the people who install the script.
@@ -7,13 +7,16 @@ Partner email content and its rendered screenshots, the Mailgun account and its 
 | Secret | Where |
 | --- | --- |
 | Mailgun API key | Secret Manager only. Read by the dedicated runtime service account. |
-| Mailgun Inspect inbox address | Secret Manager. Given out only for a single run. |
+| Mailgun Inspect inbox address | Secret Manager, like the API key. Never in the script or the repo. Sent to the browser only inside a successful run, because InsiderOne has to send the test to it. |
 | HMAC signing secret | Secret Manager. Signs run tokens, test tokens and image URLs. |
 
 **The userscript contains no secrets**, so serving it publicly is safe.
 
+## Who can use Proofly in the panel
+The script shows the button and runs tests only when InsiderOne marks the user as logged in: `localStorage["ins-loggedinUser"]` exists and its `data` is `1`. If that changes mid-session, the panel closes. This is a check in the browser. It decides who sees and uses Proofly inside InsiderOne, but the proxy can't verify it, so it doesn't stop someone calling the proxy directly (see Known limits).
+
 ## How access works
-1. On an InsiderOne email page, the script reads the campaign subject using the user's own InsiderOne login, then calls `POST /api/runs`. It sends the partner subdomain, campaign id, variation, subject, and the InsiderOne user id (that id is for the logs only and isn't verified).
+1. On an InsiderOne email page, a logged-in user's script reads the campaign subject using their InsiderOne login, then calls `POST /api/runs` with the partner subdomain, campaign id, variation and subject.
 2. The proxy returns a **run token** (valid for 20 minutes) and the inbox address. A subject needs at least 6 characters of fixed text, so it can be matched safely.
 3. The user ticks "Authorized" and sends the test from InsiderOne themselves.
 4. `GET /api/runs/:id/test` claims **one** Mailgun test for the run. It has to be the first test that:

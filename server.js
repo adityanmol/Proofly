@@ -286,8 +286,7 @@ app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), async (
   const campaignId = String(b.campaignId || "");
   const variation = b.variation == null || b.variation === "" ? "" : String(b.variation);
   const subject = typeof b.subject === "string" ? b.subject.slice(0, 500) : "";
-  const userId = b.userId == null || b.userId === "" ? "" : String(b.userId);
-  if (!RE_PARTNER.test(partner) || !RE_DIGITS.test(campaignId) || (variation && !RE_DIGITS.test(variation)) || (userId && !RE_DIGITS.test(userId))) {
+  if (!RE_PARTNER.test(partner) || !RE_DIGITS.test(campaignId) || (variation && !RE_DIGITS.test(variation))) {
     return res.status(400).json({ error: "bad_request" });
   }
   if (CFG.partners.length && !CFG.partners.includes(partner)) {
@@ -310,7 +309,7 @@ app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), async (
   const iat = nowSec(), exp = iat + CFG.runTtl;
   locks.set(rid, { rid, iat, f: frags, partner, campaignId, state: "open", exp: iat + CFG.lockOpen });
   const runToken = mint("run", { rid, partner, campaignId, variation, f: frags, iat, exp });
-  log("INFO", "run_created", { rid, ip: req.ip, partner, campaignId, variation, insiderUserId: userId || null, subjectHash: sha256(subject).slice(0, 16) });
+  log("INFO", "run_created", { rid, ip: req.ip, partner, campaignId, variation, subjectHash: sha256(subject).slice(0, 16) });
   res.json({ runId: rid, runToken, inbox: CFG.inbox, expiresAt: exp });
 });
 

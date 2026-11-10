@@ -52,7 +52,7 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   assert.equal((await j("/api/tests/abcdef123")).s, 401); ok("test read needs a test token");
   assert.equal((await post("/api/runs", { partner: "../x", campaignId: "1", subject: "Hello there friends" })).s, 400); ok("bad partner rejected");
   assert.equal((await post("/api/runs", { partner: "acme", campaignId: "12", subject: "{{x}}" })).s, 422); ok("unmatchable subject rejected");
-  const a = await post("/api/runs", { partner: "acme", campaignId: "11", subject: "Acme weekly deals", userId: "42" });
+  const a = await post("/api/runs", { partner: "acme", campaignId: "11", subject: "Acme weekly deals" });
   const b = await post("/api/runs", { partner: "globex", campaignId: "22", subject: "Globex new arrivals" });
   assert.equal(a.s, 200); assert.equal(b.s, 200); assert.equal(a.b.inbox, "qa-x@previews.mailgun.net");
   ok("different subjects run in parallel");

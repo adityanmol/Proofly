@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Remove a leaked secret from EVERY commit of a GitHub repo and force-push the rewrite.
-# Use for C1: the Mailgun key committed to TriggerMail/Proofly .env.example (commit 704b940).
+# Use for C1: the Mailgun key committed to TriggerMail/Proofly .env.example (commit 704b940),
+# and for the old Mailgun Inspect inbox addresses (qa-...@previews.mailgun.net) and the old
+# shared PROXY_TOKEN that were committed in proofly.user.js in BOTH repos.
 #
 # ORDER MATTERS: revoke/rotate the key in Mailgun FIRST. Purging history does not un-leak it.
 #
 # Usage:  bash scripts/purge-leaked-key.sh TriggerMail/Proofly
-#   You will be asked to paste the leaked value (hidden). It is never written to disk
-#   except as a temporary replacement rule that is deleted on exit.
+#   Paste each leaked value when asked (hidden), one per prompt; press Enter on an empty
+#   prompt to finish. Values are never written to disk except as a temporary replacement
+#   rule file that is deleted on exit.
 # Needs: git, python3, pip (installs git-filter-repo locally), push rights + admin to
 #        temporarily allow force-push on protected branches.
 set -euo pipefail
@@ -16,9 +19,16 @@ trap 'rm -rf "$WORK"' EXIT
 command -v git-filter-repo >/dev/null 2>&1 || python3 -m pip install --user git-filter-repo >/dev/null
 export PATH="$HOME/.local/bin:$PATH"
 
-read -rsp "Paste the leaked secret value (hidden): " LEAK; echo
-[ ${#LEAK} -ge 16 ] || { echo "Value looks too short. Aborting."; exit 1; }
-printf '%s==>REMOVED-ROTATED-SECRET\n' "$LEAK" > "$RULES"; unset LEAK
+: > "$RULES"; N=0
+while true; do
+  read -rsp "Leaked value #$((N+1)) (hidden, Enter when done): " LEAK; echo
+  [ -z "$LEAK" ] && break
+  [ ${#LEAK} -ge 16 ] || { echo "  too short, skipped"; continue; }
+  printf '%s==>REMOVED-ROTATED-SECRET\n' "$LEAK" >> "$RULES"; N=$((N+1))
+done
+unset LEAK
+[ "$N" -gt 0 ] || { echo "Nothing to purge."; exit 1; }
+echo "Purging $N value(s)." 
 
 git clone --mirror "https://github.com/${REPO}.git" "$WORK/repo.git"
 cd "$WORK/repo.git"
