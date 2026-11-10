@@ -1,4 +1,4 @@
-# Proofly security model (v1.2.1)
+# Proofly security model (v1.2.2)
 
 ## What is protected
 Partner email content and its rendered screenshots, the Mailgun account and its credits, and the InsiderOne sessions of the people who install the script.
@@ -17,7 +17,7 @@ The script shows the button and runs tests only when InsiderOne marks the user a
 
 ## How access works
 1. On an InsiderOne email page, a logged-in user's script reads the campaign subject using their InsiderOne login, then calls `POST /api/runs` with the partner subdomain, campaign id, variation and subject.
-2. The proxy returns a **run token** (valid for 20 minutes) and the inbox address. A subject needs at least 6 characters of fixed text, so it can be matched safely.
+2. The proxy returns a **run token** (valid for 20 minutes) and the inbox address. Any subject is accepted, however short.
 3. The user ticks "Authorized" and sends the test from InsiderOne themselves.
 4. `GET /api/runs/:id/test` claims **one** Mailgun test for the run. It has to be the first test that:
    - arrived after the run started,
@@ -31,11 +31,17 @@ There is no endpoint that lists tests, and none that takes an arbitrary test id.
 
 ## Several people testing the same email at once
 Subject matching alone can't tell apart two emails with the same subject, so the proxy makes sure two of them are never in flight together.
-- A new run is refused with `409 busy` while another run with a conflicting subject is open or waiting for delivery. "Conflicting" means either subject's fixed text could match the other's email. The script waits in line and starts on its own.
+- A new run is refused with `409 busy` while another run with a conflicting subject is open or waiting for delivery. The script waits in line and starts on its own. Two runs conflict when:
+  - either subject's fixed text could match the other's (so short subjects like "Hi" conflict with any subject containing "hi");
+  - either subject has no fixed text at all (all tags, or empty): it matches any email, so it waits for, and blocks, every other run;
+  - either subject is personalised (has tags) and either has under 12 characters of fixed text, because the personalised part could contain anything.
+- Longer, specific subjects that don't overlap still run in parallel.
 - The hold starts when a run is created. While the user is in InsiderOne's dialog, the panel sends a heartbeat every 30 seconds; without one, the hold lapses after 90 seconds (closed tab, crashed browser).
 - Closing the panel before sending releases the hold at once (`/cancel`). After the user sends (`/sent`), the hold stays until the email arrives and is claimed, or for up to 10 minutes. If the owner's panel is closed by then, the proxy claims the email for the owner's run, so nobody else can get it.
-- If a hold lapsed (for example, the laptop slept) and someone else took the subject, the late send is refused with `409 overlap`, and that run can never claim anything. The user clicks Refresh. Proofs are never mixed up; at worst a test has to be rerun.
-- The cost: when two people test the same subject at the same moment, the second waits about 1 to 2 minutes, and up to 10 minutes if the first person closed the dialog without sending and didn't click Refresh.
+- If a hold lapsed (for example, the laptop slept), the next heartbeat takes it back when nobody else is in line. If someone else took the subject meanwhile, the panel tells the user to close the dialog without sending. If they send anyway, both overlapping runs are stopped (`409 overlap`, neither can claim), and the stray email is absorbed when it lands, so it can never reach a later run. Proofs are never mixed up; at worst a test has to be rerun.
+- An email only counts for a run if it arrived after that run started.
+- The cost: conflicting runs take turns, about 1 to 2 minutes each, and up to 10 minutes if someone closed the dialog without sending and didn't click Refresh. An all-tag or empty subject makes everyone else wait while it is in flight.
+- Residual: an email sent straight to the inbox outside Proofly (by someone who has the address) could be taken by a run whose subject it matches. Rotating the inbox address and the login gate keep this unlikely.
 
 ## Known limits (accepted for now)
 - The proxy **can't verify an InsiderOne login**. InsiderOne uses HttpOnly session cookies and has no identity API for third parties, and forwarding those cookies would hand the proxy full session power. Someone who isn't logged in to InsiderOne can still create runs. They would get the inbox address and could render their own HTML, which costs credits (limited by rate limits and alerts). What they can't do is see other people's tests unless they know the exact subject and claim it first. The real fix is an identity check from InsiderOne (see the runbook, Phase 2).

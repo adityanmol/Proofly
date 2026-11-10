@@ -36,11 +36,18 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   const f = I.fragments("Hi {{ first_name }}, your Spring Sale starts now 🌸");
   assert(I.subjectMatches(f, "[TEST] Hi Aditya, your Spring Sale starts NOW"));
   assert(!I.subjectMatches(f, "Your Autumn Sale starts now"));
-  assert(I.literalChars(I.fragments("{{a}} {{b}}")) < 6);
+  assert(I.subjectMatches(I.fragments("{{a}} {{b}}"), "anything at all"));
   ok("subject matching ignores merge tags, rejects different text");
-  assert(I.conflicts(I.fragments("Weekly deals"), I.fragments("Acme weekly deals now")));
-  assert(!I.conflicts(I.fragments("Weekly deals"), I.fragments("New arrivals today")));
-  ok("subjects that could match each other's email are treated as conflicting");
+  const R = (subj) => ({ f: I.fragments(subj), t: I.hasTags(subj) });
+  assert(I.conflicts(R("Weekly deals"), R("Acme weekly deals now")));
+  assert(!I.conflicts(R("Weekly deals"), R("New arrivals today")));
+  assert(I.conflicts(R("Hi"), R("This week only")));                         // "hi" is inside "this"
+  assert(!I.conflicts(R("Hi"), R("Spring sale")));
+  assert(I.conflicts(R(""), R("Anything")));                                  // empty matches everything
+  assert(I.conflicts(R("{{ subject_line }}"), R("Spring sale")));             // all tags matches everything
+  assert(I.conflicts(R("{{first_name}}, 50% off"), R("Spring sale")));        // personalised + short
+  assert(!I.conflicts(R("{{first_name}}, your spring wardrobe is here"), R("Autumn boots arrive this week")));
+  ok("conflict rules: overlap, empty, all-tag and short personalised subjects lock wider; specific ones don't");
   assert(I.imgHostAllowed("https://images.emailonacid.com/x.png"));
   assert(!I.imgHostAllowed("https://evil.example.com/x.png"));
   assert(!I.imgHostAllowed("http://images.emailonacid.com/x.png"));
@@ -51,7 +58,6 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   assert.equal((await j("/api/tests?sent_after=1")).s, 404); ok("no list-tests endpoint");
   assert.equal((await j("/api/tests/abcdef123")).s, 401); ok("test read needs a test token");
   assert.equal((await post("/api/runs", { partner: "../x", campaignId: "1", subject: "Hello there friends" })).s, 400); ok("bad partner rejected");
-  assert.equal((await post("/api/runs", { partner: "acme", campaignId: "12", subject: "{{x}}" })).s, 422); ok("unmatchable subject rejected");
   const a = await post("/api/runs", { partner: "acme", campaignId: "11", subject: "Acme weekly deals" });
   const b = await post("/api/runs", { partner: "globex", campaignId: "22", subject: "Globex new arrivals" });
   assert.equal(a.s, 200); assert.equal(b.s, 200); assert.equal(a.b.inbox, "qa-x@previews.mailgun.net");
@@ -109,19 +115,53 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   for (let i = 0; i < 3; i++) { await sleep(1000); await post(`/api/runs/${H.b.runId}/hold`, {}, H.b.runToken); }
   assert.equal((await post("/api/runs", { partner: "tele", campaignId: "103", subject: "Heartbeat keeps the hold" })).s, 409); ok("heartbeats keep the hold while the user is still in the dialog");
   const S4 = "Laptop went to sleep mid test";
+  const L0 = await post("/api/runs", { partner: "tele", campaignId: "104", subject: S4 });
+  await sleep(3100);
+  assert.deepEqual((await post(`/api/runs/${L0.b.runId}/hold`, {}, L0.b.runToken)).b, { ok: true });
+  assert.equal((await post("/api/runs", { partner: "tele", campaignId: "104", subject: S4 })).s, 409);
+  ok("waking up with nobody else in line takes the hold back");
+  await post(`/api/runs/${L0.b.runId}/cancel`, {}, L0.b.runToken);
   const L1 = await post("/api/runs", { partner: "tele", campaignId: "104", subject: S4 });
   await sleep(3100);
   const L2 = await post("/api/runs", { partner: "tele", campaignId: "104", subject: S4 });
   assert.equal(L2.s, 200);
+  assert.equal((await post(`/api/runs/${L1.b.runId}/hold`, {}, L1.b.runToken)).b.lost, true);
+  ok("waking up after someone else took the subject tells the user not to send");
   assert.equal((await post(`/api/runs/${L1.b.runId}/sent`, {}, L1.b.runToken)).s, 409);
-  deliver("L", S4);
   assert.equal((await j(`/api/runs/${L1.b.runId}/test`, auth(L1.b.runToken))).s, 409);
-  ok("a send after a lost hold that overlaps someone else is refused, never mixed up");
+  assert.equal((await j(`/api/runs/${L2.b.runId}/test`, auth(L2.b.runToken))).s, 409);
+  ok("if they send anyway, BOTH overlapping runs are stopped, so neither can get the other's proofs");
+  assert.equal((await post("/api/runs", { partner: "tele", campaignId: "104", subject: S4 })).s, 409);
+  deliver("L", S4);
+  const L3 = await post("/api/runs", { partner: "tele", campaignId: "104", subject: S4 });
+  assert.equal(L3.s, 200);
+  ok("the stray email is absorbed before anyone else can start, so it can never reach a later run");
+  await post(`/api/runs/${L3.b.runId}/cancel`, {}, L3.b.runToken);
   const S5 = "Owner refresh after a fake send";
   const R1 = await post("/api/runs", { partner: "tele", campaignId: "105", subject: S5 });
   await post(`/api/runs/${R1.b.runId}/sent`, {}, R1.b.runToken);
   await post(`/api/runs/${R1.b.runId}/cancel`, { notSent: true }, R1.b.runToken);
   assert.equal((await post("/api/runs", { partner: "tele", campaignId: "105", subject: S5 })).s, 200); ok("Refresh after a dialog closed without sending releases the subject");
+
+  console.log("short and empty subjects");
+  const T1 = await post("/api/runs", { partner: "tele", campaignId: "300", subject: "Hi" });
+  assert.equal(T1.s, 200); ok("a 2-letter subject is accepted");
+  assert.equal((await post("/api/runs", { partner: "tele", campaignId: "301", subject: "This week" })).s, 409); ok("an overlapping subject waits");
+  const SP = await post("/api/runs", { partner: "tele", campaignId: "302", subject: "Spring sale" });
+  assert.equal(SP.s, 200); ok("an unrelated subject runs in parallel");
+  await post(`/api/runs/${T1.b.runId}/sent`, {}, T1.b.runToken);
+  const t1 = deliver("H", "[Test] Hi");
+  assert.equal((await j(`/api/runs/${T1.b.runId}/test`, auth(T1.b.runToken))).b.testId, t1); ok("the short-subject run gets its own email");
+  assert.equal((await post("/api/runs", { partner: "tele", campaignId: "303", subject: "{{ subject_line }}" })).s, 409); ok("an all-tag subject waits while any other run is open");
+  await post(`/api/runs/${SP.b.runId}/cancel`, {}, SP.b.runToken);
+  await sleep(3100); // let the other open runs left by earlier checks lapse
+  const E1 = await post("/api/runs", { partner: "tele", campaignId: "303", subject: "{{ subject_line }}" });
+  assert.equal(E1.s, 200); ok("an all-tag subject is accepted once nothing else is in flight");
+  assert.equal((await post("/api/runs", { partner: "tele", campaignId: "304", subject: "Totally different words" })).s, 409); ok("while it is in flight, every other run waits");
+  await post(`/api/runs/${E1.b.runId}/sent`, {}, E1.b.runToken);
+  const e1 = deliver("E", "Aditya, your picks");
+  assert.equal((await j(`/api/runs/${E1.b.runId}/test`, auth(E1.b.runToken))).b.testId, e1); ok("the all-tag run gets its own email, then others proceed");
+  assert.equal((await post("/api/runs", { partner: "tele", campaignId: "304", subject: "Totally different words" })).s, 200);
 
   console.log("10 users, same campaign, random timing");
   const S3 = "Spring sale: 20% off everything";
