@@ -42,12 +42,14 @@ InsiderOne panel  shows the proofs from short-lived signed image links
 
 ## Updating the tool for everyone
 
-1. Open a PR against `pre-prod`. CI runs the secret scan and the tests, and a code owner reviews.
-2. Bump `@version` in `proofly.user.js`, merge to `main`, then tag the release (for example `v1.1.1`).
-3. Deploy that tag: `gcloud run deploy mailgun-inspect-proxy --source . --region us-central1`.
-   The proxy serves only the script baked into the deployed image. Pushing to GitHub alone changes nothing for users.
+Releases ship the server and the script together, built by Google Cloud from a GitHub release tag:
 
-Tampermonkey picks up the new version on its next update check.
+1. Open a PR against `pre-prod`. CI runs the secret scan and the tests, and a code owner reviews.
+2. Bump `@version` in `proofly.user.js`, then merge to `main`.
+3. Publish a release tag on GitHub (for example `v1.2.2`). Cloud Build deploys it in a few minutes.
+
+Merging to `main` alone changes nothing for users. Tampermonkey picks up the new version on its next update check.
+One-time setup, checks and rollback: see "Standard release process" in `docs/SECURITY-RUNBOOK.md`.
 
 ## Deploying the proxy (first time)
 

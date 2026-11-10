@@ -14,8 +14,41 @@ The finding IDs (C1, H4 and so on) match the Proofly Security Review doc.
 - [ ] **C2/H2: Rotate the Mailgun Inspect inbox address.** Two old addresses are in git history and in every installed v1.0.x script: the current one (`qa-Ftk7...`) and an older one (`qa-ywQ4...`). In Mailgun Inspect, create a new email-in address and retire BOTH old ones. `setup.sh` stores the new one only as the `MAILGUN_INBOX` secret.
 - [ ] **Purge the old addresses and the old proxy token from history** in both repos: `bash scripts/purge-leaked-key.sh adityanmol/Proofly` and `bash scripts/purge-leaked-key.sh TriggerMail/Proofly`, pasting the key, both addresses and the old token. Rotation matters more than the purge: once rotated, the old values are useless.
 - [ ] **Retire the shared proxy token.** Deploying v1.1.0 with `setup.sh` removes `PROXY_TOKEN` from the service and disables its secret versions. Older script versions stop working at that point, which is intended.
-- [ ] **Deploy v1.1.0.** After review: merge `security-hardening` into pre-prod, test it, merge to main, tag `v1.1.0`, then run `bash setup.sh` from that tag in Cloud Shell.
+- [ ] **Deploy the hardened server.** Either run `bash setup.sh` once from a copy of the code in Cloud Shell (fastest), or do the one-time setup under "Standard release process" and push the release tag.
 - [ ] Tell users to update. Tampermonkey > Proofly > Check for updates. The new version asks them to tick "Authorized" themselves.
+
+## Standard release process (deploy from GitHub tags)
+
+Server and script ship together, built by Google Cloud from a release tag. Nobody uploads code, and a merge to `main` alone changes nothing for users.
+
+### One-time setup (Google Cloud console, no code upload)
+
+1. **Secrets** (Secret Manager > Create secret). Create any that don't exist yet:
+   - `MAILGUN_API_KEY`: the least-privilege Mailgun key (add a new version when rotating).
+   - `MAILGUN_INBOX`: the Mailgun Inspect email-in address.
+   - `SIGNING_SECRET`: a random 64-character string.
+2. **Runtime service account** (IAM > Service accounts): create `proofly-proxy`. On each of the 3 secrets, grant it *Secret Manager Secret Accessor*. Give it no project-level roles.
+3. **Service settings** (Cloud Run > mailgun-inspect-proxy > Edit and deploy new revision):
+   - Security: service account `proofly-proxy`.
+   - Variables & Secrets: expose the 3 secrets as env vars with the same names; set `PUBLIC_BASE_URL` to the service URL and `MAILGUN_BASE` to `https://api.mailgun.net` (or the EU URL); delete `PROXY_TOKEN`, `GITHUB_TOKEN`, `GITHUB_REPO`, `GITHUB_SCRIPT_PATH`, `GITHUB_REF` and `SCRIPT_CACHE_SEC`.
+   - Scaling: max instances 1 (run claims and subject holds live in memory).
+4. **Connect the repo** (Cloud Run > mailgun-inspect-proxy > Set up continuous deployment):
+   - Source: GitHub, repository `<org>/Proofly` (the company-owned repo once transferred).
+   - Build type: Dockerfile, path `/Dockerfile`.
+   - Event: **Push new tag**, tag pattern `^v[0-9]+\.[0-9]+\.[0-9]+$`. Never "push to branch": a tag is a deliberate release, a merge is not.
+   - The build trigger runs as the Cloud Build service account; it needs *Cloud Run Developer* and *Service Account User* on `proofly-proxy` only.
+5. Limit who can create tags: in GitHub, add a tag protection rule for `v*` so only release owners can push release tags.
+
+### Each release
+
+1. Open a PR to `pre-prod`. CI runs the secret scan and tests; a code owner reviews.
+2. Bump `@version` in `proofly.user.js` (and `version` in `package.json`), merge to `main`.
+3. Create the tag on GitHub (Releases > Draft a new release > tag `v1.2.2`). Cloud Build builds the image and deploys it, usually within 3 to 5 minutes.
+4. Check: `https://<service-url>/proofly.meta.js` shows the new `@version`, and one test in InsiderOne works.
+5. Rollback: Cloud Run > Revisions > route 100% of traffic to the previous revision. Then ship a fix as a HIGHER version, because Tampermonkey never installs an older one.
+
+### Why the server never reads GitHub at runtime
+Before v1.1.0 the proxy downloaded `proofly.user.js` from `main` on every request, but `server.js` only changed on a manual deploy. That split let one merge put a new script in front of every user while the old server was still running (the outage on 2026-11-11), and it let anyone with push rights run code in every InsiderOne session. Building both from one tag keeps them in step and puts a release decision in front of every change.
 
 ## Phase 1: harden (weeks 1-2)
 
