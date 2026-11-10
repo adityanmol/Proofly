@@ -1,17 +1,18 @@
-# Small, production Node image for Cloud Run.
-FROM node:20-slim
+# Proofly proxy - Cloud Run image.
+# Pin the base image to a digest before production: replace the tag below with
+#   node:22.11.0-bookworm-slim@sha256:<digest>   (docker buildx imagetools inspect node:22.11.0-bookworm-slim)
+FROM node:22.11.0-bookworm-slim
 
 ENV NODE_ENV=production
 WORKDIR /app
 
-# Install only production deps first for better layer caching.
-COPY package.json ./
-RUN npm install --omit=dev --no-audit --no-fund
+# Reproducible install from the committed lockfile; no dev deps, no install scripts.
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force
 
-COPY server.js ./
-# The userscript is served by the proxy so Tampermonkey can install/auto-update from it.
-COPY proofly.user.js ./
+COPY server.js proofly.user.js ./
 
-# Cloud Run sets PORT (default 8080); the app reads it.
+# Never run as root.
+USER node
 EXPOSE 8080
 CMD ["node", "server.js"]

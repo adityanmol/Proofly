@@ -1,0 +1,11 @@
+# Never commit secrets or local env files
+.env
+.env.*
+*.pem
+*.key
+node_modules
+npm-debug.log
+*.log
+*.zip
+.DS_Store
+Claude outputs/

@@ -1,0 +1,6 @@
+# Every change needs review from a code owner (enable "Require review from Code Owners").
+# Add a second owner from Bluecore/InsiderOne security or engineering before scaling.
+*                @adityanmol
+/server.js       @adityanmol
+/proofly.user.js @adityanmol
+/setup.sh        @adityanmol

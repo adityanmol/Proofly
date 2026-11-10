@@ -3,7 +3,7 @@
 See your InsiderOne email rendered across every real email client, right inside the
 InsiderOne panel. One click sends a test through Mailgun Inspect and shows the proofs
 (Gmail, Outlook, Apple Mail, Yahoo across every OS and device) in a panel. The Mailgun
-API key never touches the browser: a small Cloud Run proxy holds it server-side.
+API key, the Mailgun inbox address and every other secret stay on a small Cloud Run proxy. The script itself contains no secrets.
 
 ## What's in here
 
@@ -12,7 +12,10 @@ API key never touches the browser: a small Cloud Run proxy holds it server-side.
   read-only Mailgun key and returns the client screenshots. It also serves the
   userscript at `/proofly.user.js` so the team can install and auto-update from one URL.
 - **`setup.sh`** - one-command deploy/setup for the proxy on Google Cloud Run.
-- `.github/workflows/deploy.yml` - optional deploy-on-push to Cloud Run.
+- `.github/workflows/security.yml` - secret scanning, tests and audit on every PR.
+- `docs/SECURITY.md` - security model. `docs/SECURITY-RUNBOOK.md` - rotation and hardening steps.
+- `scripts/` - admin scripts: purge a leaked secret, GitHub branch protection, GCP audit, alerts.
+- `test/smoke.js` - proxy security tests (`npm test`).
 
 ## Install (team members)
 
@@ -29,27 +32,22 @@ clients**.
 ## How it works
 
 ```
-InsiderOne (editor/launch)  --one click-->  sends a test to the Mailgun previews address
-                                                   |
-Cloud Run proxy  --reads with the read-only key-->  returns each client's screenshot
-   (key stays server-side; screenshots come back as short-lived signed URLs)
-                                                   |
-InsiderOne panel  shows the real proofs in a grid; click one for full resolution
+InsiderOne (editor/launch)  --click-->  Proofly registers a short-lived run with the proxy
+                                         (partner, campaign, subject)
+You tick "Authorized" and click Send  -->  InsiderOne sends the test to the Mailgun inbox
+Proxy  --claims the ONE matching test for this run-->  returns a token for that test only
+         (if someone is already testing the same subject, you wait in line for a minute or two)
+InsiderOne panel  shows the proofs from short-lived signed image links
 ```
 
 ## Updating the tool for everyone
 
-1. Edit `proofly.user.js` and bump the `@version` line (e.g. `0.23.0` -> `0.24.0`).
-2. Commit and push.
-3. Redeploy the proxy so it serves the new script:
-   ```
-   gcloud run deploy mailgun-inspect-proxy --source . --region us-central1
-   ```
-   (No env flags, so the Mailgun key, proxy token, and signing secret are preserved.)
+1. Open a PR against `pre-prod`. CI runs the secret scan and the tests, and a code owner reviews.
+2. Bump `@version` in `proofly.user.js`, merge to `main`, then tag the release (for example `v1.1.1`).
+3. Deploy that tag: `gcloud run deploy mailgun-inspect-proxy --source . --region us-central1`.
+   The proxy serves only the script baked into the deployed image. Pushing to GitHub alone changes nothing for users.
 
-Every installed user's Tampermonkey picks up the new version automatically on its next
-update check (usually within a day; they can also "Check for userscript updates" to get
-it immediately).
+Tampermonkey picks up the new version on its next update check.
 
 ## Deploying the proxy (first time)
 
@@ -60,8 +58,6 @@ image URLs, CORS allowlist, rate limiting) is documented at the top of `server.j
 
 ## Notes
 
-- The only credential in the userscript is the **scoped, read-only, revocable proxy
-  token**, never the Mailgun key. If it ever leaks, rotate it on the proxy and bump the
-  one `PROXY_TOKEN` line in the script.
-- The set of clients Mailgun renders is controlled by the Mailgun account's client list;
-  Proofly filters the display to the major clients (configurable via `ALLOWED_CLIENTS`).
+- The script has no credentials. Access is granted per run and per test by the proxy (see `docs/SECURITY.md`).
+- Proofly never ticks InsiderOne's "Authorized to send" box or clicks Send for you.
+- The set of clients Mailgun renders comes from the Mailgun account's client list. Proofly can narrow it with `ALLOWED_CLIENTS`.
