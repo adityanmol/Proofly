@@ -12,6 +12,13 @@
 # It never prints a secret.
 set -euo pipefail
 
+# SECRETS_MODE=plaintext (accepted risk, 2026-11-11): pass the Mailgun key, inbox address and
+# signing secret as plain Cloud Run environment variables instead of Secret Manager references.
+# Needs no Secret Manager or IAM permissions, but anyone who can VIEW the Cloud Run service in
+# this project (Viewer/Editor/Owner, run.viewer) can read the values, and every revision keeps
+# a copy. Default is "secretmanager". See docs/SECURITY.md "Accepted risks".
+SECRETS_MODE="${SECRETS_MODE:-secretmanager}"
+
 echo "== Proofly proxy: hardened setup + deploy =="
 
 PROJECT_ID="$(gcloud config get-value project 2>/dev/null || true)"
@@ -31,6 +38,9 @@ gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
 # --- inputs (hidden) ---
 KEEP_KEY=0
 read -rsp "Mailgun API key (least-privilege role that can read Email Preview; hidden; press Enter to keep the key already stored in Secret Manager): " MG_KEY; echo
+if [ -z "${MG_KEY:-}" ] && [ "$SECRETS_MODE" = "plaintext" ]; then
+  echo "SECRETS_MODE=plaintext needs the key typed in. Aborting."; exit 1
+fi
 if [ -z "${MG_KEY:-}" ]; then
   if gcloud secrets describe MAILGUN_API_KEY >/dev/null 2>&1; then
     KEEP_KEY=1
@@ -62,6 +72,32 @@ fi
 REGION="us-central1"; [ "$BASE" = "https://api.eu.mailgun.net" ] && REGION="europe-west1"
 REGION="${REGION_OVERRIDE:-$REGION}"
 echo "Mailgun base: $BASE   Deploy region: $REGION"
+
+PROJ_NUM="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+PUBLIC_BASE_URL="https://${SERVICE}-${PROJ_NUM}.${REGION}.run.app"
+
+if [ "$SECRETS_MODE" = "plaintext" ]; then
+  echo "SECRETS_MODE=plaintext: values go into the Cloud Run service settings (readable by project viewers)."
+  SIGNING="$(openssl rand -hex 32)"
+  echo "Deploying (build ~2-3 min)..."
+  # "^|^" makes | the separator, because the inbox address contains "@" and keys may contain ",".
+  # --clear-secrets drops any Secret Manager references left by an earlier attempt.
+  gcloud run deploy "$SERVICE" \
+    --source . \
+    --region "$REGION" \
+    --allow-unauthenticated \
+    --ingress all \
+    --cpu 1 --memory 256Mi --min-instances 0 --max-instances 1 --concurrency 80 --timeout 60 \
+    --clear-secrets \
+    --set-env-vars "^|^MAILGUN_BASE=${BASE}|PUBLIC_BASE_URL=${PUBLIC_BASE_URL}|ALLOWED_ORIGINS=https://*.inone.useinsider.com|MAILGUN_API_KEY=${MG_KEY}|MAILGUN_INBOX=${MG_INBOX}|SIGNING_SECRET=${SIGNING}"
+  unset MG_KEY MG_INBOX SIGNING
+  URL="$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')"
+  echo
+  echo "Service URL : $URL"
+  echo "Health      : $(curl -s "$URL/health" || echo unreachable)"
+  echo "Install URL : $URL/proofly.user.js"
+  exit 0
+fi
 
 # --- secrets ---
 put_secret () {
@@ -109,8 +145,6 @@ if gcloud secrets describe PROXY_TOKEN >/dev/null 2>&1; then
   done
 fi
 
-PROJ_NUM="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
-PUBLIC_BASE_URL="https://${SERVICE}-${PROJ_NUM}.${REGION}.run.app"
 
 echo "Deploying (build ~2-3 min)..."
 gcloud run deploy "$SERVICE" \

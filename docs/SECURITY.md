@@ -6,9 +6,9 @@ Partner email content and its rendered screenshots, the Mailgun account and its 
 ## Where the secrets live
 | Secret | Where |
 | --- | --- |
-| Mailgun API key | Secret Manager only. Read by the dedicated runtime service account. |
-| Mailgun Inspect inbox address | Secret Manager, like the API key. Never in the script or the repo. Sent to the browser only inside a successful run, because InsiderOne has to send the test to it. |
-| HMAC signing secret | Secret Manager. Signs run tokens, test tokens and image URLs. |
+| Mailgun API key | Secret Manager by default. Currently a plain Cloud Run setting (see Accepted risks). |
+| Mailgun Inspect inbox address | Same as the API key (currently a plain Cloud Run setting). Never in the script or the repo. Sent to the browser only inside a successful run, because InsiderOne has to send the test to it. |
+| HMAC signing secret | Same as the API key. Signs run tokens, test tokens and image URLs. |
 
 **The userscript contains no secrets**, so serving it publicly is safe.
 
@@ -42,6 +42,11 @@ Subject matching alone can't tell apart two emails with the same subject, so the
 - Run claims and subject holds are held in memory, so the service runs with `--max-instances 1`. A restart drops the holds, so anyone mid-test should click Refresh. Scaling out needs a shared store such as Firestore or Memorystore first.
 - Rate limits are per IP. Offices behind one NAT address share a limit (300 API calls a minute, 60 new runs an hour); raise `RATE_LIMIT_PER_MIN` and `RUNS_PER_HOUR` if large teams hit it.
 - Signed image links are bearer links for 5 minutes. Don't share them.
+
+## Accepted risks
+| Date | Risk | Decision | Owner | Revisit when |
+| --- | --- | --- | --- | --- |
+| 2026-11-11 | The Mailgun key, inbox address and signing secret are stored as plain Cloud Run environment variables (`SECRETS_MODE=plaintext`), not in Secret Manager. Anyone who can view the Cloud Run service in `bluecore-qa` (Viewer, Editor, Owner, Cloud Run Viewer) can read them, and every revision keeps a copy. | Accepted: the service is reachable only by the team, and the Secret Manager setup needs an IAM grant that isn't available yet. | Aditya Anmol | A `bluecore-qa` admin can grant the `proofly-proxy` service account access to the 3 secrets; then redeploy without `SECRETS_MODE` and replace the key. |
 
 ## Reporting
 Report suspected abuse or leaks to Bluecore security and to the service owner listed in CODEOWNERS.
