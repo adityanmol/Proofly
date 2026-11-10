@@ -25,14 +25,18 @@ RUNTIME_SA="${RUNTIME_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 echo "Project: $PROJECT_ID   Service: $SERVICE"
 
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
-  artifactregistry.googleapis.com secretmanager.googleapis.com >/dev/null
+  artifactregistry.googleapis.com secretmanager.googleapis.com >/dev/null 2>&1 || \
+  echo "Note: could not (re)enable APIs; they are most likely already on. Continuing."
 
 # --- inputs (hidden) ---
 KEEP_KEY=0
 read -rsp "Mailgun API key (least-privilege role that can read Email Preview; hidden; press Enter to keep the key already stored in Secret Manager): " MG_KEY; echo
 if [ -z "${MG_KEY:-}" ]; then
   if gcloud secrets describe MAILGUN_API_KEY >/dev/null 2>&1; then
-    MG_KEY="$(gcloud secrets versions access latest --secret=MAILGUN_API_KEY)"; KEEP_KEY=1
+    KEEP_KEY=1
+    # Reading the value is optional (many accounts are not allowed to, which is good);
+    # it is only used to auto-detect US vs EU. The proxy reads the secret itself at runtime.
+    MG_KEY="$(gcloud secrets versions access latest --secret=MAILGUN_API_KEY 2>/dev/null || true)"
     echo "Keeping the stored Mailgun key (not shown). Rotate it soon: the old key was exposed in git history."
   else
     echo "No key entered and none stored yet. Aborting."; exit 1
@@ -44,7 +48,14 @@ read -rsp "Mailgun Inspect inbox address (…@previews.mailgun.net; hidden): " M
 # --- detect Mailgun region without putting the key on a command line ---
 probe () { printf 'user = "api:%s"\n' "$MG_KEY" | curl -s -o /dev/null -w '%{http_code}' --config - "$1/v2/preview/tests?results=1" || echo 000; }
 BASE="https://api.mailgun.net"
-if [ "$(probe "$BASE")" != "200" ]; then
+CUR_BASE="$(gcloud run services describe "$SERVICE" --region "${REGION_OVERRIDE:-us-central1}" --format=json 2>/dev/null | python3 -c 'import json,sys
+try:
+  d=json.load(sys.stdin); print(next((e.get("value","") for e in d["spec"]["template"]["spec"]["containers"][0].get("env",[]) if e.get("name")=="MAILGUN_BASE"),""))
+except Exception: print("")' || true)"
+if [ -z "${MG_KEY:-}" ]; then
+  BASE="${CUR_BASE:-$BASE}"
+  echo "Could not read the stored key, so skipping the US/EU check and using $BASE (from the current service)."
+elif [ "$(probe "$BASE")" != "200" ]; then
   if [ "$(probe https://api.eu.mailgun.net)" = "200" ]; then BASE="https://api.eu.mailgun.net";
   else echo "ERROR: the key could not read /v2/preview in US or EU. Check its role."; exit 1; fi
 fi
@@ -55,6 +66,7 @@ echo "Mailgun base: $BASE   Deploy region: $REGION"
 # --- secrets ---
 put_secret () {
   local name="$1"
+  trap 'echo "ERROR: could not save secret $name. Your account needs Secret Manager write access on bluecore-qa (ask a project admin)."' ERR
   if gcloud secrets describe "$name" >/dev/null 2>&1; then
     gcloud secrets versions add "$name" --data-file=- >/dev/null
   else
@@ -67,18 +79,34 @@ openssl rand -hex 32 | tr -d '\n' | put_secret SIGNING_SECRET
 unset MG_KEY MG_INBOX
 
 # --- dedicated runtime service account with access to these three secrets only ---
-gcloud iam service-accounts describe "$RUNTIME_SA" >/dev/null 2>&1 || \
-  gcloud iam service-accounts create "$RUNTIME_SA_NAME" --display-name="Proofly proxy runtime" >/dev/null
-for S in MAILGUN_API_KEY MAILGUN_INBOX SIGNING_SECRET; do
-  gcloud secrets add-iam-policy-binding "$S" --member="serviceAccount:${RUNTIME_SA}" \
-    --role="roles/secretmanager.secretAccessor" >/dev/null
-done
+# If your account may not create service accounts or change secret access, fall back to
+# the service account the proxy runs as today, and say so (fix later with an admin).
+SA_OK=1
+if ! gcloud iam service-accounts describe "$RUNTIME_SA" >/dev/null 2>&1; then
+  gcloud iam service-accounts create "$RUNTIME_SA_NAME" --display-name="Proofly proxy runtime" >/dev/null 2>&1 || SA_OK=0
+fi
+if [ "$SA_OK" = "1" ]; then
+  for S in MAILGUN_API_KEY MAILGUN_INBOX SIGNING_SECRET; do
+    gcloud secrets add-iam-policy-binding "$S" --member="serviceAccount:${RUNTIME_SA}" \
+      --role="roles/secretmanager.secretAccessor" >/dev/null 2>&1 || SA_OK=0
+  done
+fi
+if [ "$SA_OK" != "1" ]; then
+  CUR_SA="$(gcloud run services describe "$SERVICE" --region "${REGION_OVERRIDE:-us-central1}" --format='value(spec.template.spec.serviceAccountName)' 2>/dev/null || true)"
+  PN="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
+  RUNTIME_SA="${CUR_SA:-${PN}-compute@developer.gserviceaccount.com}"
+  echo "WARNING: could not set up the dedicated 'proofly-proxy' service account (missing IAM permissions)."
+  echo "         Deploying with the current one: ${RUNTIME_SA:-default compute}. Ask a project admin to finish H4."
+  for S in MAILGUN_INBOX SIGNING_SECRET; do
+    [ -n "$RUNTIME_SA" ] && gcloud secrets add-iam-policy-binding "$S" --member="serviceAccount:${RUNTIME_SA}" \
+      --role="roles/secretmanager.secretAccessor" >/dev/null 2>&1 || echo "WARNING: could not grant $S to the runtime account; the deploy may fail to start."
+  done
+fi
 # The old shared PROXY_TOKEN is no longer used; disable all its versions if it exists.
 if gcloud secrets describe PROXY_TOKEN >/dev/null 2>&1; then
-  for v in $(gcloud secrets versions list PROXY_TOKEN --filter="state=ENABLED" --format="value(name)"); do
-    gcloud secrets versions disable "$v" --secret=PROXY_TOKEN >/dev/null
+  for v in $(gcloud secrets versions list PROXY_TOKEN --filter="state=ENABLED" --format="value(name)" 2>/dev/null); do
+    gcloud secrets versions disable "$v" --secret=PROXY_TOKEN >/dev/null 2>&1 || echo "Note: could not disable PROXY_TOKEN version $v (do it later; the new server ignores it)."
   done
-  echo "Disabled the old PROXY_TOKEN secret versions."
 fi
 
 PROJ_NUM="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
