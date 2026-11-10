@@ -44,7 +44,7 @@ Server and script ship together, built by Google Cloud from a release tag. Nobod
 1. Open a PR to `pre-prod`. CI runs the secret scan and tests; a code owner reviews.
 2. Bump `@version` in `proofly.user.js` (and `version` in `package.json`), merge to `main`.
 3. Create the tag on GitHub (Releases > Draft a new release > tag `v1.2.2`). Cloud Build builds the image and deploys it, usually within 3 to 5 minutes.
-4. Check: `https://<service-url>/proofly.meta.js` shows the new `@version`, and one test in InsiderOne works.
+4. Check: `https://<service-url>/health` returns JSON with `scriptSha256` (only the new server has it; the old one answers with Google's 404 page), `/proofly.meta.js` shows the new `@version`, and one test in InsiderOne works.
 5. Rollback: Cloud Run > Revisions > route 100% of traffic to the previous revision. Then ship a fix as a HIGHER version, because Tampermonkey never installs an older one.
 
 ### Why the server never reads GitHub at runtime

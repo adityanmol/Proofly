@@ -92,6 +92,6 @@ gcloud run deploy "$SERVICE" \
 URL="$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')"
 echo
 echo "Service URL : $URL"
-echo "Health      : $(curl -s "$URL/healthz" || echo unreachable)"
+echo "Health      : $(curl -s "$URL/health" || echo unreachable)"
 [ "$URL" = "$PUBLIC_BASE_URL" ] || echo "NOTE: set PUBLIC_BASE_URL=$URL with: gcloud run services update $SERVICE --region $REGION --update-env-vars PUBLIC_BASE_URL=$URL"
 echo "Install URL : $URL/proofly.user.js"

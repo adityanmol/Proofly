@@ -263,7 +263,6 @@ function api(req, res, next) {
   next();
 }
 
-app.get("/healthz", (req, res) => res.json({ ok: true }));
 
 // The userscript is served ONLY from the reviewed copy baked into this image. There is
 // no live pull from GitHub: a release requires a reviewed merge AND a redeploy.
@@ -278,6 +277,10 @@ app.get(["/proofly.user.js", "/proofly.meta.js"], (req, res) => {
   res.setHeader("X-Script-SHA256", SCRIPT_SHA);
   res.send(req.path.endsWith(".meta.js") ? SCRIPT_META : SCRIPT);
 });
+
+// Cloud Run reserves URL paths ending in "z" (its front end answers /healthz itself), so
+// the reachable health check is /health; /healthz is kept for local runs.
+app.get(["/health", "/healthz"], (req, res) => res.json({ ok: true, scriptSha256: SCRIPT_SHA.slice(0, 12) }));
 
 // 1) Register a run. Called by the userscript from inside InsiderOne BEFORE it sends.
 app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), async (req, res) => {
