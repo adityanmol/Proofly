@@ -13,8 +13,8 @@ const mg = http.createServer((req, res) => {
   const m = u.pathname.match(/^\/v2\/preview\/tests\/([^/]+)(?:\/results\/([^/]+))?$/);
   if (m && !m[2]) return res.end(JSON.stringify({ subject: "x", completed: ["gmail_chr", "outlook16"], processing: [] }));
   const sh = u.pathname.match(/^\/v1\/preview\/sharing(?:\/([^/]+))?$/);
-  if (sh && req.method === "POST") { let b = ""; req.on("data", (c) => b += c); req.on("end", () => { const id = (JSON.parse(b || "{}").test_id); SHARES[id] = { test_id: id, url_uuid: "uuid-" + id + "-abcdef", url: "share.mailgun.com/email-previews/uuid-" + id + "-abcdef", enabled: true, expires_at: "0001-01-01T00:00:00Z" }; SHARE_POSTS++; res.end('{"message":"record created"}'); }); return; }
-  if (sh && sh[1]) { if (SHARES[sh[1]]) return res.end(JSON.stringify(SHARES[sh[1]])); res.statusCode = 404; return res.end("{}"); }
+  if (sh && req.method === "POST") { let b = ""; req.on("data", (c) => b += c); req.on("end", () => { const id = (JSON.parse(b || "{}").test_id); SHARES[id] = { test_id: id, url_uuid: "uuid-" + id + "-abcdef", url: "https://public.mailgun.com/email-preview/uuid-" + id + "-abcdef", enabled: true, expires_at: "2027-02-08T21:15:51Z" }; SHARE_POSTS++; res.end('{"message":"record created"}'); }); return; }
+  if (sh && sh[1]) { if (SHARES[sh[1]]) return res.end(JSON.stringify(SHARES[sh[1]])); res.statusCode = 400; return res.end('{"message":"error getting sharing record"}'); }
   if (m && m[2]) return res.end(JSON.stringify({ [m[2]]: { client: "Gmail", os: "Win", screenshots: { default: "https://evil.example.com/a.png" } } }));
   res.statusCode = 404; res.end("{}");
 }).listen(9071);
@@ -88,7 +88,7 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   assert.equal((await post(`/api/tests/${aa}/share`, {}, cb.b.testToken)).s, 401);
   ok("a public link can only be created by the test's own token");
   const sh1 = await post(`/api/tests/${aa}/share`, {}, ca.b.testToken);
-  assert.equal(sh1.s, 200); assert.equal(sh1.b.url, "https://share.mailgun.com/email-previews/uuid-" + aa + "-abcdef"); assert.equal(sh1.b.expiresAt, null);
+  assert.equal(sh1.s, 200); assert.equal(sh1.b.url, "https://public.mailgun.com/email-preview/uuid-" + aa + "-abcdef"); assert.equal(sh1.b.expiresAt, "2027-02-08T21:15:51.000Z");
   const sh2 = await post(`/api/tests/${aa}/share`, {}, ca.b.testToken);
   assert.equal(sh2.b.url, sh1.b.url); assert.equal(SHARE_POSTS, 1);
   ok("public link: https URL from Mailgun, reused on the second click (one share created)");

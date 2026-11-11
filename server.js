@@ -463,7 +463,9 @@ app.get("/api/tests/:id", api, async (req, res) => {
 
 // Public preview link (Mailgun's own share page). Created on demand, only by the holder
 // of this test's token, and logged. Anyone with the link can view the proofs.
-const RE_SHARE = /^(?:https:\/\/)?share\.mailgun\.com\/email-previews\/[A-Za-z0-9-]{8,80}$/;
+// Live format (checked 2026-11-12): https://public.mailgun.com/email-preview/<uuid>, ~90 days.
+// The docs show share.mailgun.com/email-previews/<uuid>; accept both.
+const RE_SHARE = /^(?:https:\/\/)?(?:public\.mailgun\.com\/email-preview|share\.mailgun\.com\/email-previews)\/[A-Za-z0-9-]{8,80}$/;
 function shareOut(rec) {
   if (!rec || rec.enabled === false || typeof rec.url !== "string" || !RE_SHARE.test(rec.url)) return null;
   const exp = Date.parse(rec.expires_at || "");
@@ -475,7 +477,7 @@ app.post("/api/tests/:id/share", api, async (req, res) => {
   const tok = testAuth(req, res); if (!tok) return;
   const testId = req.params.id;
   if (limited("share", testId, 10, 3600000)) return res.status(429).json({ error: "rate_limited" });
-  const get = async () => { try { return await mgFetch(`/v1/preview/sharing/${encodeURIComponent(testId)}`); } catch (e) { if (e.status === 404) return null; throw e; } };
+  const get = async () => { try { return await mgFetch(`/v1/preview/sharing/${encodeURIComponent(testId)}`); } catch (e) { if (e.status === 404 || e.status === 400) return null; throw e; } };   // no share yet = 400 "error getting sharing record"
   try {
     let out = shareOut(await get());
     let created = false;

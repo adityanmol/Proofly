@@ -1,4 +1,4 @@
-# Proofly security model (v1.3.0)
+# Proofly security model (v1.3.1)
 
 ## What is protected
 Partner email content and its rendered screenshots, the Mailgun account and its credits, and the InsiderOne sessions of the people who install the script.
@@ -51,9 +51,9 @@ Subject matching alone can't tell apart two emails with the same subject, so the
 - Signed image links are bearer links for 5 minutes. Don't share them.
 
 ## Public preview links
-- "Public Preview URL" asks the proxy to create Mailgun's own share link for the current test (`share.mailgun.com/email-previews/<uuid>`). Anyone with that link can view the proofs without logging in, by design.
+- "Public Preview URL" asks the proxy to create Mailgun's own share link for the current test (`https://public.mailgun.com/email-preview/<uuid>`). Anyone with that link can view the proofs without logging in, by design.
 - Only the person whose test it is can create the link (it needs that test's token). Each creation is logged (`share_created`, with partner and test id). Links are created on click, never automatically, and reused if one already exists.
-- Mailgun decides how long a link lasts; its docs don't say. Until confirmed, treat links as long-lived: share them only with people who may see that partner's email, and never put real customer data in test sends. Mailgun can disable, delete or rotate a link (`/v1/preview/sharing/{test_id}`); Proofly doesn't expose that yet.
+- Links expire after about 90 days (Mailgun's setting; checked live 2026-11-12). Until then anyone with the link can view the proofs, so share them only with people who may see that partner's email, and never put real customer data in test sends. Mailgun can disable, delete or rotate a link (`/v1/preview/sharing/{test_id}`); Proofly doesn't expose that yet.
 
 ## Accepted risks
 | Date | Risk | Decision | Owner | Revisit when |
