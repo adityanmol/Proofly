@@ -1,4 +1,4 @@
-# Proofly security model (v1.2.2)
+# Proofly security model (v1.2.6)
 
 ## What is protected
 Partner email content and its rendered screenshots, the Mailgun account and its credits, and the InsiderOne sessions of the people who install the script.
@@ -40,6 +40,7 @@ Subject matching alone can't tell apart two emails with the same subject, so the
 - Closing the panel before sending releases the hold at once (`/cancel`). After the user sends (`/sent`), the hold stays until the email arrives and is claimed, or for up to 10 minutes. If the owner's panel is closed by then, the proxy claims the email for the owner's run, so nobody else can get it.
 - If a hold lapsed (for example, the laptop slept), the next heartbeat takes it back when nobody else is in line. If someone else took the subject meanwhile, the panel tells the user to close the dialog without sending. If they send anyway, both overlapping runs are stopped (`409 overlap`, neither can claim), and the stray email is absorbed when it lands, so it can never reach a later run. Proofs are never mixed up; at worst a test has to be rerun.
 - An email only counts for a run if it arrived after that run started.
+- Your own runs never block you. The script keeps a random browser id in Tampermonkey storage (pages can't read it; the proxy stores only its hash). Clicking again replaces your own unsent run, or picks up your own sent one so its proofs still load. Someone else's browser never gets your run.
 - The cost: conflicting runs take turns, about 1 to 2 minutes each, and up to 10 minutes if someone closed the dialog without sending and didn't click Refresh. An all-tag or empty subject makes everyone else wait while it is in flight.
 - Residual: an email sent straight to the inbox outside Proofly (by someone who has the address) could be taken by a run whose subject it matches. Rotating the inbox address and the login gate keep this unlikely.
 
@@ -53,6 +54,7 @@ Subject matching alone can't tell apart two emails with the same subject, so the
 | Date | Risk | Decision | Owner | Revisit when |
 | --- | --- | --- | --- | --- |
 | 2026-11-11 | The Mailgun key, inbox address and signing secret are stored as plain Cloud Run environment variables (`SECRETS_MODE=plaintext`), not in Secret Manager. Anyone who can view the Cloud Run service in `bluecore-qa` (Viewer, Editor, Owner, Cloud Run Viewer) can read them, and every revision keeps a copy. | Accepted: the service is reachable only by the team, and the Secret Manager setup needs an IAM grant that isn't available yet. | Aditya Anmol | A `bluecore-qa` admin can grant the `proofly-proxy` service account access to the 3 secrets; then redeploy without `SECRETS_MODE` and replace the key. |
+| 2026-11-12 | Proofly ticks InsiderOne's "Authorized to send to the added email addresses" box and clicks Save and Send automatically (finding H1 reverted). | Accepted: sending test proofs to the Mailgun inbox is the team's legitimate use of that dialog. Guard: Proofly is for previewing, not emailing people, so before sending it removes every recipient except this run's Mailgun address and sends only when that address is the sole recipient (checked again right before clicking Send). If it can't get there, it stops and leaves the send to the user. Recipients are found by InsiderOne's chip test ids, verified live on 2026-11-12. Saved recipients are not lost: Proofly copies InsiderOne's remembered list (`localStorage["rememberEmailsList"]`) and the addresses it removes, and writes them back after the send (addresses typed that session only if "Remember Email Addresses" was ticked). They reappear on the next page load. Retired Mailgun addresses are dropped. If InsiderOne rejects the scripted tick, it falls back to a manual click. | Aditya Anmol | InsiderOne objects to automating the consent box, or the dialog changes. |
 
 ## Reporting
 Report suspected abuse or leaks to Bluecore security and to the service owner listed in CODEOWNERS.
