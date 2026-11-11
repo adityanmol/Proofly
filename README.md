@@ -34,7 +34,7 @@ clients**.
 ```
 InsiderOne (editor/launch)  --click-->  Proofly registers a short-lived run with the proxy
                                          (partner, campaign, subject)
-Proofly ticks "Authorized" and clicks Send (Mailgun address only)  -->  InsiderOne sends the test
+Proofly keeps only the Mailgun recipient, ticks "Authorized", clicks Send  -->  InsiderOne sends the test
 Proxy  --claims the ONE matching test for this run-->  returns a token for that test only
          (if someone is already testing the same subject, you wait in line for a minute or two)
 InsiderOne panel  shows the proofs from short-lived signed image links
@@ -61,5 +61,5 @@ image URLs, CORS allowlist, rate limiting) is documented at the top of `server.j
 ## Notes
 
 - The script has no credentials. Access is granted per run and per test by the proxy (see `docs/SECURITY.md`).
-- Proofly ticks InsiderOne's "Authorized to send" box and sends the test for you, but only when the Mailgun test address is the only recipient. If anyone else is listed, it stops and leaves the send to you.
+- Proofly removes every recipient except the Mailgun test address, then ticks InsiderOne's "Authorized to send" box and sends the test for you. Proofly never emails real people.
 - The set of clients Mailgun renders comes from the Mailgun account's client list. Proofly can narrow it with `ALLOWED_CLIENTS`.
