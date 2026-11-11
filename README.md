@@ -60,6 +60,8 @@ image URLs, CORS allowlist, rate limiting) is documented at the top of `server.j
 
 ## Notes
 
+- **Public Preview URL:** after the proofs load, click it to open a public page with them (Mailgun's share page), or click the copy icon next to it to copy the link. Anyone with the link can view it.
+
 - The script has no credentials. Access is granted per run and per test by the proxy (see `docs/SECURITY.md`).
 - Proofly removes every recipient except the Mailgun test address, then ticks InsiderOne's "Authorized to send" box and sends the test for you. Proofly never emails real people. Your saved recipients are put back after the send and show again the next time the page loads.
 - The set of clients Mailgun renders comes from the Mailgun account's client list. Proofly can narrow it with `ALLOWED_CLIENTS`.

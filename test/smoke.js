@@ -5,13 +5,16 @@ const path = require("path");
 const assert = require("assert");
 const now = () => Math.floor(Date.now() / 1000);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const TESTS = [];
+const TESTS = []; const SHARES = {}; let SHARE_POSTS = 0;
 const mg = http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");
   res.setHeader("content-type", "application/json");
   if (u.pathname === "/v2/preview/tests") return res.end(JSON.stringify(TESTS));
   const m = u.pathname.match(/^\/v2\/preview\/tests\/([^/]+)(?:\/results\/([^/]+))?$/);
   if (m && !m[2]) return res.end(JSON.stringify({ subject: "x", completed: ["gmail_chr", "outlook16"], processing: [] }));
+  const sh = u.pathname.match(/^\/v1\/preview\/sharing(?:\/([^/]+))?$/);
+  if (sh && req.method === "POST") { let b = ""; req.on("data", (c) => b += c); req.on("end", () => { const id = (JSON.parse(b || "{}").test_id); SHARES[id] = { test_id: id, url_uuid: "uuid-" + id + "-abcdef", url: "share.mailgun.com/email-previews/uuid-" + id + "-abcdef", enabled: true, expires_at: "0001-01-01T00:00:00Z" }; SHARE_POSTS++; res.end('{"message":"record created"}'); }); return; }
+  if (sh && sh[1]) { if (SHARES[sh[1]]) return res.end(JSON.stringify(SHARES[sh[1]])); res.statusCode = 404; return res.end("{}"); }
   if (m && m[2]) return res.end(JSON.stringify({ [m[2]]: { client: "Gmail", os: "Win", screenshots: { default: "https://evil.example.com/a.png" } } }));
   res.statusCode = 404; res.end("{}");
 }).listen(9071);
@@ -81,6 +84,14 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   assert.equal((await fetch(B + "/img" + ip.replace("kind=full", "kind=thumb"))).status, 403);
   assert.equal((await fetch(B + "/img?test=..&client=x&kind=full&exp=9999999999&sig=a")).status, 400);
   ok("signed images: tamper refused, non-allowlisted host refused (SSRF guard)");
+  assert.equal((await post(`/api/tests/${aa}/share`, {}, null)).s, 401);
+  assert.equal((await post(`/api/tests/${aa}/share`, {}, cb.b.testToken)).s, 401);
+  ok("a public link can only be created by the test's own token");
+  const sh1 = await post(`/api/tests/${aa}/share`, {}, ca.b.testToken);
+  assert.equal(sh1.s, 200); assert.equal(sh1.b.url, "https://share.mailgun.com/email-previews/uuid-" + aa + "-abcdef"); assert.equal(sh1.b.expiresAt, null);
+  const sh2 = await post(`/api/tests/${aa}/share`, {}, ca.b.testToken);
+  assert.equal(sh2.b.url, sh1.b.url); assert.equal(SHARE_POSTS, 1);
+  ok("public link: https URL from Mailgun, reused on the second click (one share created)");
   const sc = await fetch(B + "/proofly.user.js"); const txt = await sc.text();
   assert.equal(sc.status, 200); assert(!/[0-9a-f]{48}/.test(txt)); assert(!/@previews\.mailgun\.net"/.test(txt));
   assert.equal(sc.headers.get("x-content-type-options"), "nosniff"); ok("served script has no secrets");

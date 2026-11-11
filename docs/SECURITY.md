@@ -1,4 +1,4 @@
-# Proofly security model (v1.2.6)
+# Proofly security model (v1.3.0)
 
 ## What is protected
 Partner email content and its rendered screenshots, the Mailgun account and its credits, and the InsiderOne sessions of the people who install the script.
@@ -49,6 +49,11 @@ Subject matching alone can't tell apart two emails with the same subject, so the
 - Run claims and subject holds are held in memory, so the service runs with `--max-instances 1`. A restart drops the holds, so anyone mid-test should click Refresh. Scaling out needs a shared store such as Firestore or Memorystore first.
 - Rate limits are per IP. Offices behind one NAT address share a limit (300 API calls a minute, 60 new runs an hour); raise `RATE_LIMIT_PER_MIN` and `RUNS_PER_HOUR` if large teams hit it.
 - Signed image links are bearer links for 5 minutes. Don't share them.
+
+## Public preview links
+- "Public Preview URL" asks the proxy to create Mailgun's own share link for the current test (`share.mailgun.com/email-previews/<uuid>`). Anyone with that link can view the proofs without logging in, by design.
+- Only the person whose test it is can create the link (it needs that test's token). Each creation is logged (`share_created`, with partner and test id). Links are created on click, never automatically, and reused if one already exists.
+- Mailgun decides how long a link lasts; its docs don't say. Until confirmed, treat links as long-lived: share them only with people who may see that partner's email, and never put real customer data in test sends. Mailgun can disable, delete or rotate a link (`/v1/preview/sharing/{test_id}`); Proofly doesn't expose that yet.
 
 ## Accepted risks
 | Date | Risk | Decision | Owner | Revisit when |

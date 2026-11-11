@@ -152,6 +152,16 @@ async function mgFetch(p) {
   if (!r.ok) { const e = new Error("mailgun " + r.status); e.status = r.status; throw e; }
   return r.json();
 }
+// Write calls (sharing). Mailgun's docs don't say whether these take JSON or a form, so
+// send JSON first and fall back to a form body if Mailgun rejects the format.
+async function mgSend(method, p, body) {
+  const go = (headers, data) => fetch(CFG.base + p, { method, headers: Object.assign({ Authorization: mgAuth, Accept: "application/json" }, headers), body: data, redirect: "error", signal: AbortSignal.timeout(15000) });
+  let r = await go({ "Content-Type": "application/json" }, body ? JSON.stringify(body) : undefined);
+  if ((r.status === 400 || r.status === 415) && body) r = await go({ "Content-Type": "application/x-www-form-urlencoded" }, new URLSearchParams(body).toString());
+  if (!r.ok) { const e = new Error("mailgun " + r.status); e.status = r.status; throw e; }
+  return r.json().catch(() => ({}));
+}
+
 function upstreamError(res, e, ctx) {
   log("ERROR", "upstream_error", Object.assign({ msg: String(e && e.message || e) }, ctx || {}));
   res.status(502).json({ error: "upstream_error" }); // never echo upstream details
@@ -449,6 +459,37 @@ app.get("/api/tests/:id", api, async (req, res) => {
     const completed = d.completed || [], processing = d.processing || [], bounced = d.bounced || [];
     res.json({ subject: String(d.subject || "").slice(0, 500), completed: completed.length, processing: processing.length, bounced: bounced.length, done: processing.length === 0 && completed.length > 0 });
   } catch (e) { upstreamError(res, e, { testId: req.params.id }); }
+});
+
+// Public preview link (Mailgun's own share page). Created on demand, only by the holder
+// of this test's token, and logged. Anyone with the link can view the proofs.
+const RE_SHARE = /^(?:https:\/\/)?share\.mailgun\.com\/email-previews\/[A-Za-z0-9-]{8,80}$/;
+function shareOut(rec) {
+  if (!rec || rec.enabled === false || typeof rec.url !== "string" || !RE_SHARE.test(rec.url)) return null;
+  const exp = Date.parse(rec.expires_at || "");
+  if (Number.isFinite(exp) && exp > Date.UTC(2000, 0, 1) && exp < Date.now()) return null;   // expired
+  return { url: rec.url.startsWith("https://") ? rec.url : "https://" + rec.url,
+           expiresAt: Number.isFinite(exp) && exp > Date.UTC(2000, 0, 1) ? new Date(exp).toISOString() : null };
+}
+app.post("/api/tests/:id/share", api, async (req, res) => {
+  const tok = testAuth(req, res); if (!tok) return;
+  const testId = req.params.id;
+  if (limited("share", testId, 10, 3600000)) return res.status(429).json({ error: "rate_limited" });
+  const get = async () => { try { return await mgFetch(`/v1/preview/sharing/${encodeURIComponent(testId)}`); } catch (e) { if (e.status === 404) return null; throw e; } };
+  try {
+    let out = shareOut(await get());
+    let created = false;
+    if (!out) { await mgSend("POST", "/v1/preview/sharing", { test_id: testId }); created = true; out = shareOut(await get()); }
+    if (!out) { log("ERROR", "share_unavailable", { rid: tok.rid, testId }); return res.status(502).json({ error: "share_unavailable", message: "Mailgun didn't return a usable public link for this test." }); }
+    log("INFO", created ? "share_created" : "share_reused", { rid: tok.rid, testId, partner: tok.partner, ip: req.ip, expiresAt: out.expiresAt });
+    res.json(out);
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) {
+      log("ERROR", "share_not_allowed", { rid: tok.rid, testId, status: e.status });
+      return res.status(502).json({ error: "share_not_allowed", message: "The Mailgun key isn't allowed to create public links. It needs Inspect write access." });
+    }
+    upstreamError(res, e, { testId, op: "share" });
+  }
 });
 
 function isShownClient(name, id, os) {
