@@ -311,22 +311,42 @@ app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), async (
     log("WARNING", "partner_not_allowed", { ip: req.ip, partner });
     return res.status(403).json({ error: "partner_not_allowed" });
   }
+  // Browser id: a random value the userscript keeps in Tampermonkey storage (not readable
+  // by web pages). Only its hash is kept. It lets the proxy tell "your own earlier run"
+  // from "someone else's", so people never wait behind themselves.
+  const cid = typeof b.clientId === "string" && /^[a-f0-9]{32}$/.test(b.clientId) ? sha256("cid:" + b.clientId) : "";
   const frags = fragments(subject);
   const me = { f: frags, t: hasTags(subject) };
   await settleLocks(me);
-  const held = [...locks.values()].filter((l) => conflicts(l, me));
+  let held = [...locks.values()].filter((l) => conflicts(l, me));
+  if (cid && held.length) {
+    const own = held.filter((l) => l.cid === cid);
+    const others = held.filter((l) => l.cid !== cid);
+    // Your own run that never sent (panel closed, page reloaded): you are starting over.
+    for (const l of own.filter((x) => x.state === "open")) { locks.delete(l.rid); voided.set(l.rid, nowSec()); log("INFO", "run_replaced", { rid: l.rid }); }
+    const ownSent = own.filter((x) => x.state === "sent" && !voided.has(x.rid));
+    if (!others.length && ownSent.length) {
+      // Your own earlier email is still on its way: pick that run up again instead of
+      // queueing behind it. Its proofs load as soon as it lands.
+      const l = ownSent.sort((a, z) => z.iat - a.iat)[0];
+      const runToken = mint("run", { rid: l.rid, partner: l.partner, campaignId: l.campaignId, variation: l.variation || "", f: l.f, t: l.t, c: l.cid, iat: l.iat, exp: l.runExp });
+      log("INFO", "run_resumed", { rid: l.rid, ip: req.ip, partner, campaignId });
+      return res.status(409).json({ error: "busy", yours: true, runId: l.rid, runToken, sameCampaign: l.partner === partner && l.campaignId === campaignId });
+    }
+    held = others;
+  }
   if (held.length) {
     const since = Math.min(...held.map((l) => l.iat));
     const wait = Math.max(5, Math.min(...held.map((l) => l.exp)) - nowSec());
     res.setHeader("Retry-After", String(Math.min(wait, 15)));
     log("INFO", "run_busy", { ip: req.ip, partner, campaignId, heldBy: held.map((l) => l.rid) });
-    return res.status(409).json({ error: "busy", busySinceSec: nowSec() - since, state: held.some((l) => l.state === "sent") ? "sent" : "open" });
+    return res.status(409).json({ error: "busy", yours: false, busySinceSec: nowSec() - since, state: held.some((l) => l.state === "sent") ? "sent" : "open", wide: me.f.length === 0 || (me.t && literalChars(me.f) < PERSONALISED_MIN_CHARS) });
   }
   if (limited("runs", req.ip, CFG.runsPerHour, 3600000)) { log("WARNING", "run_rate_limited", { ip: req.ip }); return res.status(429).json({ error: "rate_limited" }); }
   const rid = b64u(crypto.randomBytes(18));
   const iat = nowSec(), exp = iat + CFG.runTtl;
-  locks.set(rid, { rid, iat, f: frags, t: me.t, partner, campaignId, state: "open", exp: iat + CFG.lockOpen });
-  const runToken = mint("run", { rid, partner, campaignId, variation, f: frags, t: me.t, iat, exp });
+  locks.set(rid, { rid, iat, f: frags, t: me.t, partner, campaignId, variation, cid, runExp: exp, state: "open", exp: iat + CFG.lockOpen });
+  const runToken = mint("run", { rid, partner, campaignId, variation, f: frags, t: me.t, c: cid, iat, exp });
   log("INFO", "run_created", { rid, ip: req.ip, partner, campaignId, variation, subjectHash: sha256(subject).slice(0, 16) });
   res.json({ runId: rid, runToken, inbox: CFG.inbox, expiresAt: exp });
 });
@@ -350,8 +370,9 @@ app.post("/api/runs/:rid/sent", api, (req, res) => {
   let l = locks.get(run.rid);
   if (!l && !claimsByRun.has(run.rid)) {
     // The hold lapsed (e.g. laptop slept) and this email is already on its way.
-    l = { rid: run.rid, iat: run.iat, f: run.f, t: !!run.t, partner: run.partner, campaignId: run.campaignId, state: "open", exp: 0 };
-    const holders = [...locks.values()].filter((x) => conflicts(x, l));
+    l = { rid: run.rid, iat: run.iat, f: run.f, t: !!run.t, partner: run.partner, campaignId: run.campaignId, variation: run.variation || "", cid: run.c || "", runExp: run.exp, state: "open", exp: 0 };
+    // Runs from the same browser are the same person; they never stop each other.
+    const holders = [...locks.values()].filter((x) => conflicts(x, l) && !(l.cid && x.cid === l.cid));
     locks.set(run.rid, l);
     if (holders.length) {
       // Someone else took a conflicting subject meanwhile, so the emails can't be told
@@ -377,8 +398,8 @@ app.post("/api/runs/:rid/hold", api, (req, res) => {
   let l = locks.get(run.rid);
   if (!l && !claimsByRun.has(run.rid) && !voided.has(run.rid)) {
     // The hold lapsed (tab or laptop asleep). Take it back if nobody conflicting holds it.
-    const me = { rid: run.rid, iat: run.iat, f: run.f, t: !!run.t, partner: run.partner, campaignId: run.campaignId, state: "open", exp: 0 };
-    if (![...locks.values()].some((x) => conflicts(x, me))) { locks.set(run.rid, me); l = me; log("INFO", "hold_reacquired", { rid: run.rid }); }
+    const me = { rid: run.rid, iat: run.iat, f: run.f, t: !!run.t, partner: run.partner, campaignId: run.campaignId, variation: run.variation || "", cid: run.c || "", runExp: run.exp, state: "open", exp: 0 };
+    if (![...locks.values()].some((x) => conflicts(x, me) && !(me.cid && x.cid === me.cid))) { locks.set(run.rid, me); l = me; log("INFO", "hold_reacquired", { rid: run.rid }); }
   }
   if (l && l.state === "open") l.exp = nowSec() + CFG.lockOpen;
   res.json(l ? { ok: true } : { ok: false, lost: true, message: "Someone else started a test with the same subject while this tab was asleep. Close InsiderOne's dialog WITHOUT sending, then click Refresh." });

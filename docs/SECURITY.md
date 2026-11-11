@@ -1,4 +1,4 @@
-# Proofly security model (v1.2.2)
+# Proofly security model (v1.2.3)
 
 ## What is protected
 Partner email content and its rendered screenshots, the Mailgun account and its credits, and the InsiderOne sessions of the people who install the script.
@@ -40,6 +40,7 @@ Subject matching alone can't tell apart two emails with the same subject, so the
 - Closing the panel before sending releases the hold at once (`/cancel`). After the user sends (`/sent`), the hold stays until the email arrives and is claimed, or for up to 10 minutes. If the owner's panel is closed by then, the proxy claims the email for the owner's run, so nobody else can get it.
 - If a hold lapsed (for example, the laptop slept), the next heartbeat takes it back when nobody else is in line. If someone else took the subject meanwhile, the panel tells the user to close the dialog without sending. If they send anyway, both overlapping runs are stopped (`409 overlap`, neither can claim), and the stray email is absorbed when it lands, so it can never reach a later run. Proofs are never mixed up; at worst a test has to be rerun.
 - An email only counts for a run if it arrived after that run started.
+- Your own runs never block you. The script keeps a random browser id in Tampermonkey storage (pages can't read it; the proxy stores only its hash). Clicking again replaces your own unsent run, or picks up your own sent one so its proofs still load. Someone else's browser never gets your run.
 - The cost: conflicting runs take turns, about 1 to 2 minutes each, and up to 10 minutes if someone closed the dialog without sending and didn't click Refresh. An all-tag or empty subject makes everyone else wait while it is in flight.
 - Residual: an email sent straight to the inbox outside Proofly (by someone who has the address) could be taken by a run whose subject it matches. Rotating the inbox address and the login gate keep this unlikely.
 

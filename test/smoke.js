@@ -163,6 +163,24 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   assert.equal((await j(`/api/runs/${E1.b.runId}/test`, auth(E1.b.runToken))).b.testId, e1); ok("the all-tag run gets its own email, then others proceed");
   assert.equal((await post("/api/runs", { partner: "tele", campaignId: "304", subject: "Totally different words" })).s, 200);
 
+  console.log("your own earlier run");
+  const CID = "ab".repeat(16), CID2 = "cd".repeat(16);
+  const S6 = "Own run should not block me";
+  const O1 = await post("/api/runs", { partner: "tele", campaignId: "400", subject: S6, clientId: CID });
+  assert.equal(O1.s, 200);
+  const O2 = await post("/api/runs", { partner: "tele", campaignId: "400", subject: S6, clientId: CID });
+  assert.equal(O2.s, 200); ok("reopening after the page reloaded replaces your own unsent run instead of waiting");
+  assert.equal((await j(`/api/runs/${O1.b.runId}/test`, auth(O1.b.runToken))).s, 409); ok("the replaced run can't be used any more");
+  await post(`/api/runs/${O2.b.runId}/sent`, {}, O2.b.runToken);
+  const O3 = await post("/api/runs", { partner: "tele", campaignId: "400", subject: S6, clientId: CID });
+  assert.equal(O3.s, 409); assert.equal(O3.b.yours, true); assert.equal(O3.b.runId, O2.b.runId);
+  ok("after sending, clicking again picks up your own email instead of queueing");
+  const O4 = await post("/api/runs", { partner: "tele", campaignId: "400", subject: S6, clientId: CID2 });
+  assert.equal(O4.s, 409); assert.equal(O4.b.yours, false); assert(!O4.b.runToken);
+  ok("someone else still waits, and never gets your run");
+  const o2 = deliver("O", "[Test] " + S6);
+  assert.equal((await j(`/api/runs/${O3.b.runId}/test`, auth(O3.b.runToken))).b.testId, o2); ok("the picked-up run gets your own proofs");
+
   console.log("10 users, same campaign, random timing");
   const S3 = "Spring sale: 20% off everything";
   const users = Array.from({ length: 10 }, (_, i) => ({ name: "U" + i, state: "start" }));
