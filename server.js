@@ -152,6 +152,16 @@ async function mgFetch(p) {
   if (!r.ok) { const e = new Error("mailgun " + r.status); e.status = r.status; throw e; }
   return r.json();
 }
+// Write calls (sharing). Mailgun's docs don't say whether these take JSON or a form, so
+// send JSON first and fall back to a form body if Mailgun rejects the format.
+async function mgSend(method, p, body) {
+  const go = (headers, data) => fetch(CFG.base + p, { method, headers: Object.assign({ Authorization: mgAuth, Accept: "application/json" }, headers), body: data, redirect: "error", signal: AbortSignal.timeout(15000) });
+  let r = await go({ "Content-Type": "application/json" }, body ? JSON.stringify(body) : undefined);
+  if ((r.status === 400 || r.status === 415) && body) r = await go({ "Content-Type": "application/x-www-form-urlencoded" }, new URLSearchParams(body).toString());
+  if (!r.ok) { const e = new Error("mailgun " + r.status); e.status = r.status; throw e; }
+  return r.json().catch(() => ({}));
+}
+
 function upstreamError(res, e, ctx) {
   log("ERROR", "upstream_error", Object.assign({ msg: String(e && e.message || e) }, ctx || {}));
   res.status(502).json({ error: "upstream_error" }); // never echo upstream details
@@ -447,8 +457,98 @@ app.get("/api/tests/:id", api, async (req, res) => {
   try {
     const d = await mgFetch(`/v2/preview/tests/${encodeURIComponent(req.params.id)}`);
     const completed = d.completed || [], processing = d.processing || [], bounced = d.bounced || [];
-    res.json({ subject: String(d.subject || "").slice(0, 500), completed: completed.length, processing: processing.length, bounced: bounced.length, done: processing.length === 0 && completed.length > 0 });
+    res.json({ subject: String(d.subject || "").slice(0, 500), completed: completed.length, processing: processing.length, bounced: bounced.length, done: processing.length === 0 && completed.length > 0,
+      processingIds: processing.map(String).filter((c) => RE_CLIENT.test(c)).slice(0, 300) });
   } catch (e) { upstreamError(res, e, { testId: req.params.id }); }
+});
+
+// Public preview link (Mailgun's own share page). Created on demand, only by the holder
+// of this test's token, and logged. Anyone with the link can view the proofs.
+// Live format (checked 2026-11-12): https://public.mailgun.com/email-preview/<uuid>, ~90 days.
+// The docs show share.mailgun.com/email-previews/<uuid>; accept both.
+const RE_SHARE = /^(?:https:\/\/)?(?:public\.mailgun\.com\/email-preview|share\.mailgun\.com\/email-previews)\/[A-Za-z0-9-]{8,80}$/;
+function shareOut(rec) {
+  if (!rec || rec.enabled === false || typeof rec.url !== "string" || !RE_SHARE.test(rec.url)) return null;
+  const exp = Date.parse(rec.expires_at || "");
+  if (Number.isFinite(exp) && exp > Date.UTC(2000, 0, 1) && exp < Date.now()) return null;   // expired
+  return { url: rec.url.startsWith("https://") ? rec.url : "https://" + rec.url,
+           expiresAt: Number.isFinite(exp) && exp > Date.UTC(2000, 0, 1) ? new Date(exp).toISOString() : null };
+}
+// Mailgun's public page loads the proofs from GET /v1/preview/sharing/public/<uuid> (no
+// auth). A share can be created for a test that this page then can't load ("error getting
+// test results", 404), so check that call before handing a link out. Results are cached
+// for 10 minutes per link.
+const shareChecks = new Map();
+async function publicShareLoads(url) {
+  const uuid = url.split("/").pop();
+  const c = shareChecks.get(uuid);
+  if (c && Date.now() - c.t < 600000) return c.ok;
+  let ok = false;
+  try {
+    const r = await fetch(`${CFG.base}/v1/preview/sharing/public/${encodeURIComponent(uuid)}`, { headers: { Accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(10000) });
+    if (r.ok) { const d = await r.json().catch(() => null); ok = !!(d && Array.isArray(d.results)); }
+  } catch (e) { ok = false; }
+  shareChecks.set(uuid, { ok, t: Date.now() });
+  if (shareChecks.size > 1000) shareChecks.delete(shareChecks.keys().next().value);
+  return ok;
+}
+
+app.post("/api/tests/:id/share", api, async (req, res) => {
+  const tok = testAuth(req, res); if (!tok) return;
+  const testId = req.params.id;
+  if (limited("share", testId, 10, 3600000)) return res.status(429).json({ error: "rate_limited" });
+  const get = async () => { try { return await mgFetch(`/v1/preview/sharing/${encodeURIComponent(testId)}`); } catch (e) { if (e.status === 404 || e.status === 400) return null; throw e; } };   // no share yet = 400 "error getting sharing record"
+  try {
+    let out = shareOut(await get());
+    let created = false;
+    if (!out) { await mgSend("POST", "/v1/preview/sharing", { test_id: testId }); created = true; out = shareOut(await get()); }
+    if (!out) { log("ERROR", "share_unavailable", { rid: tok.rid, testId }); return res.status(502).json({ error: "share_unavailable", message: "Mailgun didn't return a usable public link for this test." }); }
+    if (!(await publicShareLoads(out.url))) {
+      log("ERROR", "share_broken", { rid: tok.rid, testId, created });
+      return res.status(502).json({ error: "share_broken", message: "Mailgun created the link, but its public page can't load this test's proofs yet. Try again in a minute; if it keeps failing, Mailgun's sharing isn't working for this account." });
+    }
+    log("INFO", created ? "share_created" : "share_reused", { rid: tok.rid, testId, partner: tok.partner, ip: req.ip, expiresAt: out.expiresAt });
+    res.json(out);
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) {
+      log("ERROR", "share_not_allowed", { rid: tok.rid, testId, status: e.status });
+      return res.status(502).json({ error: "share_not_allowed", message: "The Mailgun key isn't allowed to create public links. It needs Inspect write access." });
+    }
+    upstreamError(res, e, { testId, op: "share" });
+  }
+});
+
+// Refresh (re-render) chosen proofs. Mailgun: PUT /v1/preview/tests/{id}/results/reprocess
+// with JSON {"clients":[...]} (checked live 2026-11-12) answers per client with success and
+// remaining_reprocesses (about 20 per test). Only the test's own token may ask, only for
+// clients that belong to that test, at most 10 per call and 30 calls per test per hour.
+app.post("/api/tests/:id/reprocess", api, express.json({ limit: "4kb", strict: true }), async (req, res) => {
+  const tok = testAuth(req, res); if (!tok) return;
+  const testId = req.params.id;
+  const want = Array.isArray(req.body && req.body.clients) ? req.body.clients.map(String) : [];
+  if (!want.length || want.length > 10 || !want.every((c) => RE_CLIENT.test(c))) return res.status(400).json({ error: "bad_request" });
+  if (limited("reprocess", testId, 30, 3600000)) return res.status(429).json({ error: "rate_limited", message: "Too many refreshes for this test. Try again later." });
+  try {
+    const t = await mgFetch(`/v2/preview/tests/${encodeURIComponent(testId)}`);
+    const known = new Set([].concat(t.completed || [], t.processing || [], t.bounced || []).map(String));
+    const clients = [...new Set(want)].filter((c) => known.has(c));
+    if (!clients.length) return res.status(400).json({ error: "bad_request", message: "Those clients aren't part of this test." });
+    const r = await mgSend("PUT", `/v1/preview/tests/${encodeURIComponent(testId)}/results/reprocess`, { clients });
+    const out = {}; let remaining = null;
+    for (const c of clients) {
+      const x = r && r[c] ? r[c] : null;
+      const rem = x && Number.isFinite(Number(x.remaining_reprocesses)) ? Number(x.remaining_reprocesses) : null;
+      out[c] = { ok: !!(x && x.success), remaining: rem, sentAt: x && x.screenshot && Number(x.screenshot.sent) || null };
+      if (rem != null) remaining = remaining == null ? rem : Math.min(remaining, rem);
+    }
+    resultCache.delete(testId);   // next /clients call fetches fresh screenshot URLs
+    log("INFO", "reprocess", { rid: tok.rid, testId, partner: tok.partner, clients: clients.length, ok: Object.values(out).filter((v) => v.ok).length, remaining });
+    res.json({ results: out, remaining });
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) return res.status(502).json({ error: "reprocess_not_allowed", message: "The Mailgun key isn't allowed to refresh proofs." });
+    if (e.status === 400 || e.status === 429) { log("WARNING", "reprocess_refused", { rid: tok.rid, testId, status: e.status }); return res.status(409).json({ error: "reprocess_refused", message: "Mailgun refused the refresh (the limit for this test may be used up)." }); }
+    upstreamError(res, e, { testId, op: "reprocess" });
+  }
 });
 
 function isShownClient(name, id, os) {

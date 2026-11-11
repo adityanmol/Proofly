@@ -1,4 +1,4 @@
-# Proofly security model (v1.2.6)
+# Proofly security model (v1.4.0)
 
 ## What is protected
 Partner email content and its rendered screenshots, the Mailgun account and its credits, and the InsiderOne sessions of the people who install the script.
@@ -49,6 +49,16 @@ Subject matching alone can't tell apart two emails with the same subject, so the
 - Run claims and subject holds are held in memory, so the service runs with `--max-instances 1`. A restart drops the holds, so anyone mid-test should click Refresh. Scaling out needs a shared store such as Firestore or Memorystore first.
 - Rate limits are per IP. Offices behind one NAT address share a limit (300 API calls a minute, 60 new runs an hour); raise `RATE_LIMIT_PER_MIN` and `RUNS_PER_HOUR` if large teams hit it.
 - Signed image links are bearer links for 5 minutes. Don't share them.
+
+## Public preview links
+- "Public Preview URL" asks the proxy to create Mailgun's own share link for the current test (`https://public.mailgun.com/email-preview/<uuid>`). Anyone with that link can view the proofs without logging in, by design.
+- Only the person whose test it is can create the link (it needs that test's token). Each creation is logged (`share_created`, with partner and test id). Links are created on click, never automatically, and reused if one already exists.
+- Before returning a link, the proxy loads its public data (`/v1/preview/sharing/public/<uuid>`). Mailgun can create a link for a test its public page can't load (404 "error getting test results"); such links are never handed out.
+- Links expire after about 90 days (Mailgun's setting; checked live 2026-11-12). Until then anyone with the link can view the proofs, so share them only with people who may see that partner's email, and never put real customer data in test sends. Mailgun can disable, delete or rotate a link (`/v1/preview/sharing/{test_id}`); Proofly doesn't expose that yet.
+
+## Refreshing a proof
+- "Refresh proof" (on the large preview) asks Mailgun to re-render that one client (`PUT /v1/preview/tests/{id}/results/reprocess`, JSON `{"clients":[...]}`, checked live 2026-11-12). Mailgun allows about 20 refreshes per test and reports how many are left.
+- Only the test's own token can ask, only for clients that belong to that test, at most 10 clients per call and 30 calls per test per hour. Each refresh is logged (`reprocess`).
 
 ## Accepted risks
 | Date | Risk | Decision | Owner | Revisit when |
