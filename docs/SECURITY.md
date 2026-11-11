@@ -1,4 +1,4 @@
-# Proofly security model (v1.2.3)
+# Proofly security model (v1.2.4)
 
 ## What is protected
 Partner email content and its rendered screenshots, the Mailgun account and its credits, and the InsiderOne sessions of the people who install the script.
@@ -54,6 +54,7 @@ Subject matching alone can't tell apart two emails with the same subject, so the
 | Date | Risk | Decision | Owner | Revisit when |
 | --- | --- | --- | --- | --- |
 | 2026-11-11 | The Mailgun key, inbox address and signing secret are stored as plain Cloud Run environment variables (`SECRETS_MODE=plaintext`), not in Secret Manager. Anyone who can view the Cloud Run service in `bluecore-qa` (Viewer, Editor, Owner, Cloud Run Viewer) can read them, and every revision keeps a copy. | Accepted: the service is reachable only by the team, and the Secret Manager setup needs an IAM grant that isn't available yet. | Aditya Anmol | A `bluecore-qa` admin can grant the `proofly-proxy` service account access to the 3 secrets; then redeploy without `SECRETS_MODE` and replace the key. |
+| 2026-11-12 | Proofly ticks InsiderOne's "Authorized to send to the added email addresses" box and clicks Save and Send automatically (finding H1 reverted). | Accepted: sending test proofs to the Mailgun inbox is the team's legitimate use of that dialog. Guard: Proofly auto-sends only when the Mailgun test address is the sole recipient; if any other address is listed, it stops and leaves the send to the user. If InsiderOne rejects the scripted tick, it falls back to a manual click. | Aditya Anmol | InsiderOne objects to automating the consent box, or the dialog changes. |
 
 ## Reporting
 Report suspected abuse or leaks to Bluecore security and to the service owner listed in CODEOWNERS.
