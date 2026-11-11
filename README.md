@@ -60,6 +60,7 @@ image URLs, CORS allowlist, rate limiting) is documented at the top of `server.j
 
 ## Notes
 
+- **Refresh proof:** on the large preview, click it to make Mailgun re-render that client (for example if a screenshot looks cut off). The tile shows "Re-rendering…" and updates by itself. Mailgun allows about 20 refreshes per test.
 - **Public Preview URL:** after the proofs load, click it to open a public page with them (Mailgun's share page), or click the copy icon next to it to copy the link. Anyone with the link can view it.
 
 - The script has no credentials. Access is granted per run and per test by the proxy (see `docs/SECURITY.md`).

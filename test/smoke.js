@@ -5,13 +5,19 @@ const path = require("path");
 const assert = require("assert");
 const now = () => Math.floor(Date.now() / 1000);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const TESTS = []; const SHARES = {}; let SHARE_POSTS = 0; const BROKEN = new Set();
+const TESTS = []; const SHARES = {}; let SHARE_POSTS = 0; const BROKEN = new Set(); let REPROC_LEFT = 2;
 const mg = http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");
   res.setHeader("content-type", "application/json");
   if (u.pathname === "/v2/preview/tests") return res.end(JSON.stringify(TESTS));
   const m = u.pathname.match(/^\/v2\/preview\/tests\/([^/]+)(?:\/results\/([^/]+))?$/);
   if (m && !m[2]) return res.end(JSON.stringify({ subject: "x", completed: ["gmail_chr", "outlook16"], processing: [] }));
+  const rp = u.pathname.match(/^\/v1\/preview\/tests\/([^/]+)\/results\/reprocess$/);
+  if (rp && req.method === "PUT") { let bd = ""; req.on("data", (c) => bd += c); req.on("end", () => {
+    let j; try { j = JSON.parse(bd); } catch (e) { res.statusCode = 400; return res.end('{"message":"Bad request"}'); }
+    if (REPROC_LEFT <= 0) { res.statusCode = 400; return res.end('{"message":"limit"}'); }
+    REPROC_LEFT--; const o = {}; (j.clients || []).forEach((c) => { o[c] = { success: true, remaining_reprocesses: REPROC_LEFT, regional: false, screenshot: { type: "resubmit", sent: 1794432544 } }; });
+    res.end(JSON.stringify(o)); }); return; }
   const pub = u.pathname.match(/^\/v1\/preview\/sharing\/public\/([^/]+)$/);
   if (pub) { const rec = Object.values(SHARES).find((x) => x.url_uuid === pub[1]); if (rec && !BROKEN.has(rec.test_id)) return res.end(JSON.stringify({ subject: "x", date: 1, results: [] })); res.statusCode = 404; return res.end('{"error":"error getting test results"}'); }
   const sh = u.pathname.match(/^\/v1\/preview\/sharing(?:\/([^/]+))?$/);
@@ -98,6 +104,20 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   const shb = await post(`/api/tests/${ga}/share`, {}, cb.b.testToken);
   assert.equal(shb.s, 502); assert.equal(shb.b.error, "share_broken");
   ok("a link whose public page can't load the proofs is never handed out");
+  assert.equal((await post(`/api/tests/${aa}/reprocess`, { clients: ["gmail_chr"] }, cb.b.testToken)).s, 401);
+  ok("refresh needs the test's own token");
+  assert.equal((await post(`/api/tests/${aa}/reprocess`, { clients: ["not_in_test"] }, ca.b.testToken)).s, 400);
+  assert.equal((await post(`/api/tests/${aa}/reprocess`, { clients: ["../x"] }, ca.b.testToken)).s, 400);
+  ok("refresh only accepts clients that belong to the test");
+  const rp1 = await post(`/api/tests/${aa}/reprocess`, { clients: ["gmail_chr"] }, ca.b.testToken);
+  assert.equal(rp1.s, 200); assert.equal(rp1.b.results.gmail_chr.ok, true); assert.equal(rp1.b.remaining, 1);
+  ok("refresh one proof: success and remaining count passed through");
+  await post(`/api/tests/${aa}/reprocess`, { clients: ["gmail_chr"] }, ca.b.testToken);
+  const rp3 = await post(`/api/tests/${aa}/reprocess`, { clients: ["gmail_chr"] }, ca.b.testToken);
+  assert.equal(rp3.s, 409); assert.equal(rp3.b.error, "reprocess_refused");
+  ok("when Mailgun's limit is used up, the user gets a clear refusal");
+  const stp = await j(`/api/tests/${aa}`, auth(ca.b.testToken)); assert(Array.isArray(stp.b.processingIds));
+  ok("test status lists which clients are still processing");
   const sc = await fetch(B + "/proofly.user.js"); const txt = await sc.text();
   assert.equal(sc.status, 200); assert(!/[0-9a-f]{48}/.test(txt)); assert(!/@previews\.mailgun\.net"/.test(txt));
   assert.equal(sc.headers.get("x-content-type-options"), "nosniff"); ok("served script has no secrets");

@@ -457,7 +457,8 @@ app.get("/api/tests/:id", api, async (req, res) => {
   try {
     const d = await mgFetch(`/v2/preview/tests/${encodeURIComponent(req.params.id)}`);
     const completed = d.completed || [], processing = d.processing || [], bounced = d.bounced || [];
-    res.json({ subject: String(d.subject || "").slice(0, 500), completed: completed.length, processing: processing.length, bounced: bounced.length, done: processing.length === 0 && completed.length > 0 });
+    res.json({ subject: String(d.subject || "").slice(0, 500), completed: completed.length, processing: processing.length, bounced: bounced.length, done: processing.length === 0 && completed.length > 0,
+      processingIds: processing.map(String).filter((c) => RE_CLIENT.test(c)).slice(0, 300) });
   } catch (e) { upstreamError(res, e, { testId: req.params.id }); }
 });
 
@@ -514,6 +515,39 @@ app.post("/api/tests/:id/share", api, async (req, res) => {
       return res.status(502).json({ error: "share_not_allowed", message: "The Mailgun key isn't allowed to create public links. It needs Inspect write access." });
     }
     upstreamError(res, e, { testId, op: "share" });
+  }
+});
+
+// Refresh (re-render) chosen proofs. Mailgun: PUT /v1/preview/tests/{id}/results/reprocess
+// with JSON {"clients":[...]} (checked live 2026-11-12) answers per client with success and
+// remaining_reprocesses (about 20 per test). Only the test's own token may ask, only for
+// clients that belong to that test, at most 10 per call and 30 calls per test per hour.
+app.post("/api/tests/:id/reprocess", api, express.json({ limit: "4kb", strict: true }), async (req, res) => {
+  const tok = testAuth(req, res); if (!tok) return;
+  const testId = req.params.id;
+  const want = Array.isArray(req.body && req.body.clients) ? req.body.clients.map(String) : [];
+  if (!want.length || want.length > 10 || !want.every((c) => RE_CLIENT.test(c))) return res.status(400).json({ error: "bad_request" });
+  if (limited("reprocess", testId, 30, 3600000)) return res.status(429).json({ error: "rate_limited", message: "Too many refreshes for this test. Try again later." });
+  try {
+    const t = await mgFetch(`/v2/preview/tests/${encodeURIComponent(testId)}`);
+    const known = new Set([].concat(t.completed || [], t.processing || [], t.bounced || []).map(String));
+    const clients = [...new Set(want)].filter((c) => known.has(c));
+    if (!clients.length) return res.status(400).json({ error: "bad_request", message: "Those clients aren't part of this test." });
+    const r = await mgSend("PUT", `/v1/preview/tests/${encodeURIComponent(testId)}/results/reprocess`, { clients });
+    const out = {}; let remaining = null;
+    for (const c of clients) {
+      const x = r && r[c] ? r[c] : null;
+      const rem = x && Number.isFinite(Number(x.remaining_reprocesses)) ? Number(x.remaining_reprocesses) : null;
+      out[c] = { ok: !!(x && x.success), remaining: rem, sentAt: x && x.screenshot && Number(x.screenshot.sent) || null };
+      if (rem != null) remaining = remaining == null ? rem : Math.min(remaining, rem);
+    }
+    resultCache.delete(testId);   // next /clients call fetches fresh screenshot URLs
+    log("INFO", "reprocess", { rid: tok.rid, testId, partner: tok.partner, clients: clients.length, ok: Object.values(out).filter((v) => v.ok).length, remaining });
+    res.json({ results: out, remaining });
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) return res.status(502).json({ error: "reprocess_not_allowed", message: "The Mailgun key isn't allowed to refresh proofs." });
+    if (e.status === 400 || e.status === 429) { log("WARNING", "reprocess_refused", { rid: tok.rid, testId, status: e.status }); return res.status(409).json({ error: "reprocess_refused", message: "Mailgun refused the refresh (the limit for this test may be used up)." }); }
+    upstreamError(res, e, { testId, op: "reprocess" });
   }
 });
 
