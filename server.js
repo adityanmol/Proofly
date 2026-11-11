@@ -161,18 +161,21 @@ function upstreamError(res, e, ctx) {
 
 // The subject the userscript reads from InsiderOne may contain Liquid/merge tags, and
 // the delivered subject may gain a prefix or have emoji rewritten. So match the run's
-// LITERAL text fragments, normalised, in order. A subject with too little literal text
-// cannot be matched safely and is rejected at run creation.
+// LITERAL text fragments, normalised, in order. Any subject is accepted, however short:
+// safety comes from the lock (see conflicts()), which never lets two runs whose emails
+// could match each other be in flight together. A subject with no literal text at all
+// matches any email, so it conflicts with every other run while it is in flight.
 const TAG_RE = /\{\{[\s\S]*?\}\}|\{%[\s\S]*?%\}|\[\[[\s\S]*?\]\]|\{[A-Za-z0-9_.-]+\}/g;
 function norm(s) { return String(s || "").normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim(); }
 function fragments(template) {
-  return String(template || "").split(TAG_RE).map(norm).filter((f) => f.replace(/ /g, "").length >= 3);
+  return String(template || "").split(TAG_RE).map(norm).filter((f) => f.length > 0);
 }
+function hasTags(template) { TAG_RE.lastIndex = 0; return TAG_RE.test(String(template || "")); }
 function literalChars(frags) { return frags.reduce((n, f) => n + f.replace(/ /g, "").length, 0); }
 function subjectMatches(frags, actual) {
   const a = norm(actual); let from = 0;
   for (const f of frags) { const i = a.indexOf(f, from); if (i < 0) return false; from = i + f.length; }
-  return frags.length > 0;
+  return true; // no literal text = matches any subject
 }
 
 /* ------------------------------------------------------------- run state */
@@ -194,7 +197,19 @@ const locks = new Map();
 // Runs whose send overlapped another same-subject run (only possible after a lost hold):
 // they may not claim anything, because their email cannot be told apart.
 const voided = new Map();
-function conflicts(fa, fb) { return subjectMatches(fa, fb.join(" ")) || subjectMatches(fb, fa.join(" ")); }
+// Two runs conflict when one's email could be taken for the other's:
+//  - either one's literal text matches the other's literal text (covers short subjects
+//    like "Hi" vs "This week", and empty subjects, which match everything), or
+//  - either one is personalised (has tags, so its delivered subject contains unknown
+//    text) and either one has under 12 characters of literal text to match on.
+// Personalised subjects with plenty of fixed text, and plain subjects that don't
+// overlap, still run in parallel.
+const PERSONALISED_MIN_CHARS = 12;
+function conflicts(a, b) {
+  if (subjectMatches(a.f, b.f.join(" ")) || subjectMatches(b.f, a.f.join(" "))) return true;
+  if ((a.t || b.t) && Math.min(literalChars(a.f), literalChars(b.f)) < PERSONALISED_MIN_CHARS) return true;
+  return false;
+}
 
 // Claim the first matching, unclaimed test that arrived after this run started.
 // Returns the test id, or null if it has not arrived yet.
@@ -205,7 +220,7 @@ async function tryClaim(run) {
   const tests = Array.isArray(list) ? list : (list.items || []);
   const candidates = tests
     .filter((t) => t && RE_TEST.test(String(t.id || "")))
-    .filter((t) => Number(t.date) >= run.iat - 5)             // sent after the run began
+    .filter((t) => Number(t.date) >= run.iat)                 // arrived after the run began
     .filter((t) => !claimsByTest.has(String(t.id)))            // not someone else's
     .filter((t) => subjectMatches(run.f, t.subject))           // this run's email
     .sort((a, b) => Number(a.date) - Number(b.date));          // the first one sent
@@ -215,7 +230,7 @@ async function tryClaim(run) {
   claimsByTest.set(testId, run.rid);
   claimsByRun.set(run.rid, { testId, at: nowSec() });
   locks.delete(run.rid);                                       // delivered: free the subject
-  log("INFO", "test_claimed", { rid: run.rid, testId, partner: run.partner, campaignId: run.campaignId, otherMatches: candidates.length - 1 });
+  log("INFO", voided.has(run.rid) ? "orphan_absorbed" : "test_claimed", { rid: run.rid, testId, partner: run.partner, campaignId: run.campaignId, otherMatches: candidates.length - 1 });
   return testId;
 }
 
@@ -224,7 +239,7 @@ async function tryClaim(run) {
 async function settleLocks(forF) {
   const t = nowSec();
   for (const [rid, l] of [...locks]) {
-    if (forF && !conflicts(l.f, forF)) continue;
+    if (forF && !conflicts(l, forF)) continue;
     if (l.state === "sent") {
       try { await tryClaim(l); } catch (e) { /* Mailgun hiccup: keep the lock */ }
       if (!locks.has(rid)) continue;
@@ -263,7 +278,6 @@ function api(req, res, next) {
   next();
 }
 
-app.get("/healthz", (req, res) => res.json({ ok: true }));
 
 // The userscript is served ONLY from the reviewed copy baked into this image. There is
 // no live pull from GitHub: a release requires a reviewed merge AND a redeploy.
@@ -278,6 +292,10 @@ app.get(["/proofly.user.js", "/proofly.meta.js"], (req, res) => {
   res.setHeader("X-Script-SHA256", SCRIPT_SHA);
   res.send(req.path.endsWith(".meta.js") ? SCRIPT_META : SCRIPT);
 });
+
+// Cloud Run reserves URL paths ending in "z" (its front end answers /healthz itself), so
+// the reachable health check is /health; /healthz is kept for local runs.
+app.get(["/health", "/healthz"], (req, res) => res.json({ ok: true, scriptSha256: SCRIPT_SHA.slice(0, 12) }));
 
 // 1) Register a run. Called by the userscript from inside InsiderOne BEFORE it sends.
 app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), async (req, res) => {
@@ -294,9 +312,9 @@ app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), async (
     return res.status(403).json({ error: "partner_not_allowed" });
   }
   const frags = fragments(subject);
-  if (literalChars(frags) < 6) return res.status(422).json({ error: "subject_not_matchable", message: "The subject needs at least a few words of fixed text so Proofly can find your test safely." });
-  await settleLocks(frags);
-  const held = [...locks.values()].filter((l) => conflicts(l.f, frags));
+  const me = { f: frags, t: hasTags(subject) };
+  await settleLocks(me);
+  const held = [...locks.values()].filter((l) => conflicts(l, me));
   if (held.length) {
     const since = Math.min(...held.map((l) => l.iat));
     const wait = Math.max(5, Math.min(...held.map((l) => l.exp)) - nowSec());
@@ -307,8 +325,8 @@ app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), async (
   if (limited("runs", req.ip, CFG.runsPerHour, 3600000)) { log("WARNING", "run_rate_limited", { ip: req.ip }); return res.status(429).json({ error: "rate_limited" }); }
   const rid = b64u(crypto.randomBytes(18));
   const iat = nowSec(), exp = iat + CFG.runTtl;
-  locks.set(rid, { rid, iat, f: frags, partner, campaignId, state: "open", exp: iat + CFG.lockOpen });
-  const runToken = mint("run", { rid, partner, campaignId, variation, f: frags, iat, exp });
+  locks.set(rid, { rid, iat, f: frags, t: me.t, partner, campaignId, state: "open", exp: iat + CFG.lockOpen });
+  const runToken = mint("run", { rid, partner, campaignId, variation, f: frags, t: me.t, iat, exp });
   log("INFO", "run_created", { rid, ip: req.ip, partner, campaignId, variation, subjectHash: sha256(subject).slice(0, 16) });
   res.json({ runId: rid, runToken, inbox: CFG.inbox, expiresAt: exp });
 });
@@ -331,15 +349,21 @@ app.post("/api/runs/:rid/sent", api, (req, res) => {
   if (!run || run.rid !== req.params.rid) return res.status(401).json({ error: "unauthorized" });
   let l = locks.get(run.rid);
   if (!l && !claimsByRun.has(run.rid)) {
-    // The hold lapsed (e.g. laptop slept). Re-take it only if nobody else holds the subject.
-    const other = [...locks.values()].some((x) => conflicts(x.f, run.f));
-    if (other) {
-      voided.set(run.rid, nowSec());
-      log("WARNING", "run_overlap", { rid: run.rid, partner: run.partner });
+    // The hold lapsed (e.g. laptop slept) and this email is already on its way.
+    l = { rid: run.rid, iat: run.iat, f: run.f, t: !!run.t, partner: run.partner, campaignId: run.campaignId, state: "open", exp: 0 };
+    const holders = [...locks.values()].filter((x) => conflicts(x, l));
+    locks.set(run.rid, l);
+    if (holders.length) {
+      // Someone else took a conflicting subject meanwhile, so the emails can't be told
+      // apart. Stop EVERY involved run (none may claim), and keep this run's lock as a
+      // "sent" absorber: it swallows this email when it lands, so no later run can take it.
+      const t = nowSec();
+      voided.set(run.rid, t);
+      for (const h of holders) { voided.set(h.rid, t); if (h.state === "open") locks.delete(h.rid); }
+      l.state = "sent"; l.exp = t + CFG.lockSent;
+      log("WARNING", "run_overlap", { rid: run.rid, partner: run.partner, stopped: holders.map((h) => h.rid) });
       return res.status(409).json({ error: "overlap", message: "Someone else started a test with the same subject while yours was paused. Click Refresh to run yours again." });
     }
-    l = { rid: run.rid, iat: run.iat, f: run.f, partner: run.partner, campaignId: run.campaignId, state: "open", exp: 0 };
-    locks.set(run.rid, l);
   }
   if (l && l.state === "open") { l.state = "sent"; l.exp = nowSec() + CFG.lockSent; log("INFO", "run_sent", { rid: run.rid, partner: run.partner }); }
   res.json({ ok: true });
@@ -350,9 +374,14 @@ app.post("/api/runs/:rid/sent", api, (req, res) => {
 app.post("/api/runs/:rid/hold", api, (req, res) => {
   const run = verify("run", bearer(req));
   if (!run || run.rid !== req.params.rid) return res.status(401).json({ error: "unauthorized" });
-  const l = locks.get(run.rid);
+  let l = locks.get(run.rid);
+  if (!l && !claimsByRun.has(run.rid) && !voided.has(run.rid)) {
+    // The hold lapsed (tab or laptop asleep). Take it back if nobody conflicting holds it.
+    const me = { rid: run.rid, iat: run.iat, f: run.f, t: !!run.t, partner: run.partner, campaignId: run.campaignId, state: "open", exp: 0 };
+    if (![...locks.values()].some((x) => conflicts(x, me))) { locks.set(run.rid, me); l = me; log("INFO", "hold_reacquired", { rid: run.rid }); }
+  }
   if (l && l.state === "open") l.exp = nowSec() + CFG.lockOpen;
-  res.json({ ok: !!l });
+  res.json(l ? { ok: true } : { ok: false, lost: true, message: "Someone else started a test with the same subject while this tab was asleep. Close InsiderOne's dialog WITHOUT sending, then click Refresh." });
 });
 
 // The user closed the panel or gave up BEFORE sending: free the subject at once.
@@ -519,4 +548,4 @@ if (require.main === module) {
   const PORT = intEnv("PORT", 8080);
   app.listen(PORT, () => log("INFO", "listening", { port: PORT, mailgunBase: CFG.base, scriptSha256: SCRIPT_SHA }));
 }
-module.exports = { app, _internals: { fragments, subjectMatches, literalChars, verify, mint, imgHostAllowed, conflicts, locks } };
+module.exports = { app, _internals: { fragments, hasTags, subjectMatches, literalChars, verify, mint, imgHostAllowed, conflicts, locks } };
