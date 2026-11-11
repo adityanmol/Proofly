@@ -5,13 +5,15 @@ const path = require("path");
 const assert = require("assert");
 const now = () => Math.floor(Date.now() / 1000);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const TESTS = []; const SHARES = {}; let SHARE_POSTS = 0;
+const TESTS = []; const SHARES = {}; let SHARE_POSTS = 0; const BROKEN = new Set();
 const mg = http.createServer((req, res) => {
   const u = new URL(req.url, "http://x");
   res.setHeader("content-type", "application/json");
   if (u.pathname === "/v2/preview/tests") return res.end(JSON.stringify(TESTS));
   const m = u.pathname.match(/^\/v2\/preview\/tests\/([^/]+)(?:\/results\/([^/]+))?$/);
   if (m && !m[2]) return res.end(JSON.stringify({ subject: "x", completed: ["gmail_chr", "outlook16"], processing: [] }));
+  const pub = u.pathname.match(/^\/v1\/preview\/sharing\/public\/([^/]+)$/);
+  if (pub) { const rec = Object.values(SHARES).find((x) => x.url_uuid === pub[1]); if (rec && !BROKEN.has(rec.test_id)) return res.end(JSON.stringify({ subject: "x", date: 1, results: [] })); res.statusCode = 404; return res.end('{"error":"error getting test results"}'); }
   const sh = u.pathname.match(/^\/v1\/preview\/sharing(?:\/([^/]+))?$/);
   if (sh && req.method === "POST") { let b = ""; req.on("data", (c) => b += c); req.on("end", () => { const id = (JSON.parse(b || "{}").test_id); SHARES[id] = { test_id: id, url_uuid: "uuid-" + id + "-abcdef", url: "https://public.mailgun.com/email-preview/uuid-" + id + "-abcdef", enabled: true, expires_at: "2027-02-08T21:15:51Z" }; SHARE_POSTS++; res.end('{"message":"record created"}'); }); return; }
   if (sh && sh[1]) { if (SHARES[sh[1]]) return res.end(JSON.stringify(SHARES[sh[1]])); res.statusCode = 400; return res.end('{"message":"error getting sharing record"}'); }
@@ -92,6 +94,10 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   const sh2 = await post(`/api/tests/${aa}/share`, {}, ca.b.testToken);
   assert.equal(sh2.b.url, sh1.b.url); assert.equal(SHARE_POSTS, 1);
   ok("public link: https URL from Mailgun, reused on the second click (one share created)");
+  BROKEN.add(ga);
+  const shb = await post(`/api/tests/${ga}/share`, {}, cb.b.testToken);
+  assert.equal(shb.s, 502); assert.equal(shb.b.error, "share_broken");
+  ok("a link whose public page can't load the proofs is never handed out");
   const sc = await fetch(B + "/proofly.user.js"); const txt = await sc.text();
   assert.equal(sc.status, 200); assert(!/[0-9a-f]{48}/.test(txt)); assert(!/@previews\.mailgun\.net"/.test(txt));
   assert.equal(sc.headers.get("x-content-type-options"), "nosniff"); ok("served script has no secrets");

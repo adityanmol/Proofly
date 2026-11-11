@@ -473,6 +473,25 @@ function shareOut(rec) {
   return { url: rec.url.startsWith("https://") ? rec.url : "https://" + rec.url,
            expiresAt: Number.isFinite(exp) && exp > Date.UTC(2000, 0, 1) ? new Date(exp).toISOString() : null };
 }
+// Mailgun's public page loads the proofs from GET /v1/preview/sharing/public/<uuid> (no
+// auth). A share can be created for a test that this page then can't load ("error getting
+// test results", 404), so check that call before handing a link out. Results are cached
+// for 10 minutes per link.
+const shareChecks = new Map();
+async function publicShareLoads(url) {
+  const uuid = url.split("/").pop();
+  const c = shareChecks.get(uuid);
+  if (c && Date.now() - c.t < 600000) return c.ok;
+  let ok = false;
+  try {
+    const r = await fetch(`${CFG.base}/v1/preview/sharing/public/${encodeURIComponent(uuid)}`, { headers: { Accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(10000) });
+    if (r.ok) { const d = await r.json().catch(() => null); ok = !!(d && Array.isArray(d.results)); }
+  } catch (e) { ok = false; }
+  shareChecks.set(uuid, { ok, t: Date.now() });
+  if (shareChecks.size > 1000) shareChecks.delete(shareChecks.keys().next().value);
+  return ok;
+}
+
 app.post("/api/tests/:id/share", api, async (req, res) => {
   const tok = testAuth(req, res); if (!tok) return;
   const testId = req.params.id;
@@ -483,6 +502,10 @@ app.post("/api/tests/:id/share", api, async (req, res) => {
     let created = false;
     if (!out) { await mgSend("POST", "/v1/preview/sharing", { test_id: testId }); created = true; out = shareOut(await get()); }
     if (!out) { log("ERROR", "share_unavailable", { rid: tok.rid, testId }); return res.status(502).json({ error: "share_unavailable", message: "Mailgun didn't return a usable public link for this test." }); }
+    if (!(await publicShareLoads(out.url))) {
+      log("ERROR", "share_broken", { rid: tok.rid, testId, created });
+      return res.status(502).json({ error: "share_broken", message: "Mailgun created the link, but its public page can't load this test's proofs yet. Try again in a minute; if it keeps failing, Mailgun's sharing isn't working for this account." });
+    }
     log("INFO", created ? "share_created" : "share_reused", { rid: tok.rid, testId, partner: tok.partner, ip: req.ip, expiresAt: out.expiresAt });
     res.json(out);
   } catch (e) {

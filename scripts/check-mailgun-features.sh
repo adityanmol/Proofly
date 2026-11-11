@@ -33,6 +33,12 @@ if [ "${SKIP_SHARE:-0}" != "1" ]; then
   echo "== 2. Existing public share";               call GET "/v1/preview/sharing/$T"
   read -rp "Create a public share link for this test? (y/N) " A
   [ "$A" = "y" ] && { call POST "/v1/preview/sharing" "{\"test_id\":\"$T\"}"; call GET "/v1/preview/sharing/$T"; }
+  U="$(cfg | curl -s --config - "$BASE/v1/preview/sharing/$T" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("url_uuid",""))' 2>/dev/null)"
+  if [ -n "$U" ]; then
+    echo "== 2b. Does the PUBLIC page load the proofs? (what the link shows; no key used)"
+    curl -s -w '\n  HTTP %{http_code}\n' "$BASE/v1/preview/sharing/public/$U" | cut -c1-200
+    echo "   200 with results = the link works. 404 'error getting test results' = the link opens but shows an error."
+  fi
 fi
 if [ -n "$C" ]; then
   echo "== 3. Screenshot info BEFORE (first 300 chars)"; call GET "/v2/preview/tests/$T/results/$C" | cut -c1-300
