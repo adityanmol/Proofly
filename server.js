@@ -188,7 +188,8 @@ function subjectMatches(frags, actual) {
   return true; // no literal text = matches any subject
 }
 // A unique per-run marker the userscript appends to the subject it sends, e.g. the core
-// "IO-a1B2c3D4" shown as "[Test IO-a1B2c3D4]". The claim requires this exact core in the
+// "IO-a1B2c3D4" appended as "| IO-a1B2c3D4" (InsiderOne already prefixes test sends with
+// "Test - ", so no "[Test ...]" wrapper). The claim requires this exact core in the
 // test's subject, so ONLY the email this run actually sent can be claimed - a test sent
 // straight to Mailgun by anyone else (no marker) can never be mistaken for this run's. The
 // token is random base64url; matching is case-sensitive, and subjects pass through Mailgun
@@ -374,7 +375,7 @@ app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), async (
   locks.set(rid, { rid, iat, f: frags, t: me.t, mk, partner, campaignId, variation, cid, runExp: exp, state: "open", exp: iat + CFG.lockOpen });
   const runToken = mint("run", { rid, partner, campaignId, variation, f: frags, t: me.t, mk, c: cid, iat, exp });
   log("INFO", "run_created", { rid, ip: req.ip, partner, campaignId, variation, subjectHash: sha256(subject).slice(0, 16) });
-  res.json({ runId: rid, runToken, inbox: CFG.inbox, marker: "[Test " + mk + "]", expiresAt: exp });
+  res.json({ runId: rid, runToken, inbox: CFG.inbox, marker: "| " + mk, expiresAt: exp });
 });
 
 // 2) Claim this run's test. Returns {pending:true} until it arrives.

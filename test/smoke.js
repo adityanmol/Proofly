@@ -38,7 +38,7 @@ const j = async (p, o) => { const r = await fetch(B + p, o); let b = null; try {
 const post = (p, body, tok) => j(p, { method: "POST", headers: Object.assign({ "content-type": "application/json" }, tok ? { authorization: "Bearer " + tok } : {}), body: JSON.stringify(body || {}) });
 const auth = (t) => ({ headers: { authorization: "Bearer " + t } });
 let seq = 0;
-// Since v1.4.1 the script appends its run's marker ("[Test IO-…]") to the subject it sends;
+// Since v1.4.1 the script appends its run's marker (now "| IO-…") to the subject it sends;
 // pass the run's marker so the delivered subject carries it, like a real send.
 const deliver = (owner, subject, marker) => { const id = `t${owner}x${++seq}pad000`.replace(/[^A-Za-z0-9_-]/g, ""); TESTS.push({ id, subject: marker ? subject + " " + marker : subject, date: now() }); return id; };
 const ownerOf = (testId) => testId.slice(1, testId.indexOf("x"));
@@ -77,7 +77,7 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   ok("different subjects run in parallel");
   assert.deepEqual((await j(`/api/runs/${a.b.runId}/test`, auth(a.b.runToken))).b, { pending: true });
   TESTS.push({ id: "testOLD000", subject: "Acme weekly deals", date: now() - 600 });
-  assert(/^\[Test IO-[A-Za-z0-9_-]{8}\]$/.test(a.b.marker) && a.b.marker !== b.b.marker); ok("each run gets its own random subject marker");
+  assert(/^\| IO-[A-Za-z0-9_-]{8}$/.test(a.b.marker) && a.b.marker !== b.b.marker); ok("each run gets its own random subject marker, format \"| IO-xxxxxxxx\"");
   const ga = deliver("G", "Globex new arrivals", b.b.marker), aa = deliver("A", "[Test] Acme weekly deals", a.b.marker);
   const ca = await j(`/api/runs/${a.b.runId}/test`, auth(a.b.runToken));
   const cb = await j(`/api/runs/${b.b.runId}/test`, auth(b.b.runToken));
@@ -130,13 +130,13 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   const M1 = await post("/api/runs", { partner: "acme", campaignId: "500", subject: "Marker check campaign" });
   assert.equal(M1.s, 200);
   deliver("X", "Marker check campaign");                                   // sent straight to the inbox, no marker
-  deliver("Y", "Marker check campaign", "[Test IO-AAAAAAAA]");             // someone else's marker
+  deliver("Y", "Marker check campaign", "| IO-AAAAAAAA");             // someone else's marker
   assert.deepEqual((await j(`/api/runs/${M1.b.runId}/test`, auth(M1.b.runToken))).b, { pending: true });
   ok("an email without this run's marker is never claimed, even with the same subject");
   const m1 = deliver("M", "Marker check campaign", M1.b.marker);
   assert.equal((await j(`/api/runs/${M1.b.runId}/test`, auth(M1.b.runToken))).b.testId, m1); ok("the email carrying this run's marker is claimed");
   const old = I.mint("run", { rid: "oldrunwithoutmarker1", partner: "acme", campaignId: "501", variation: "", f: ["old"], t: false, iat: now(), exp: now() + 600 });
-  deliver("Z", "old", "[Test IO-BBBBBBBB]");
+  deliver("Z", "old", "| IO-BBBBBBBB");
   assert.deepEqual((await j(`/api/runs/oldrunwithoutmarker1/test`, auth(old))).b, { pending: true });
   ok("a run token from before v1.4.1 (no marker) never claims anything");
 

@@ -1,15 +1,18 @@
-// Userscript tag guard: a "[Test IO-…]" subject must never be saved or launched.
+// Userscript tag guard: a "| IO-…" (or older "[Test IO-…]") subject must never be saved or launched.
 const fs = require("fs"); const path = require("path");
 const src = fs.readFileSync(path.resolve(process.argv[2] || "./proofly.user.js"), "utf8");
 const code = src.slice(src.indexOf("  var TAG_RE = "), src.indexOf("  function proofsInFlight() {"));
 const G = new Function(code.replace("var G = {", "var _G = {") + "; return { hasTag, stripTag, guardDecision };")();
 let fail = 0, n = 0; const t = (name, cond) => { n++; console.log((cond ? "ok  " : "FAIL") + "  " + name); if (!cond) fail++; };
-const TAG = "[Test IO-a1B2c3D4]";
+const TAG = "| IO-a1B2c3D4", OLD = "[Test IO-a1B2c3D4]";
 t("detects the tag", G.hasTag("Fall in Full Bloom " + TAG));
 t("no false alarm on a normal subject", !G.hasTag("Fall in Full Bloom [Test] 50% off"));
 t("detects it repeatedly (no regex state leak)", G.hasTag(TAG) && G.hasTag(TAG) && G.hasTag("x " + TAG));
 t("strip removes tag and its leading space", G.stripTag("Fall in Full Bloom " + TAG) === "Fall in Full Bloom");
-t("strip removes several tags", G.stripTag("A " + TAG + " B [Test IO-zzzzzzzz]") === "A B");
+t("strip removes several tags (new and old format)", G.stripTag("A " + TAG + " B [Test IO-zzzzzzzz]") === "A B");
+t("old \"[Test IO-…]\" tags are still caught", G.hasTag("Sale " + OLD) && G.stripTag("Sale " + OLD) === "Sale");
+t("a real pipe in a subject isn't mistaken for the tag", !G.hasTag("Fall in Full Bloom | Previewing with Proofly") && !G.hasTag("Deals | IO-weekend specials") && !G.hasTag("Sale | IO-a1B2c3D4extra"));
+t("works after InsiderOne's \"Test - \" prefix", G.stripTag("Test - Fall in Full Bloom " + TAG) === "Test - Fall in Full Bloom");
 t("strip leaves other text alone", G.stripTag("Sale [Test] now") === "Sale [Test] now");
 const d = G.guardDecision;
 t("Launch blocked when the SAVED subject is tagged", d("Launch", false, false, true) === "block");
