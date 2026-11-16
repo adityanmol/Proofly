@@ -1,0 +1,26 @@
+// Userscript tag guard: a "[Test IO-…]" subject must never be saved or launched.
+const fs = require("fs"); const path = require("path");
+const src = fs.readFileSync(path.resolve(process.argv[2] || "./proofly.user.js"), "utf8");
+const code = src.slice(src.indexOf("  var TAG_RE = "), src.indexOf("  function proofsInFlight() {"));
+const G = new Function(code.replace("var G = {", "var _G = {") + "; return { hasTag, stripTag, guardDecision };")();
+let fail = 0, n = 0; const t = (name, cond) => { n++; console.log((cond ? "ok  " : "FAIL") + "  " + name); if (!cond) fail++; };
+const TAG = "[Test IO-a1B2c3D4]";
+t("detects the tag", G.hasTag("Fall in Full Bloom " + TAG));
+t("no false alarm on a normal subject", !G.hasTag("Fall in Full Bloom [Test] 50% off"));
+t("detects it repeatedly (no regex state leak)", G.hasTag(TAG) && G.hasTag(TAG) && G.hasTag("x " + TAG));
+t("strip removes tag and its leading space", G.stripTag("Fall in Full Bloom " + TAG) === "Fall in Full Bloom");
+t("strip removes several tags", G.stripTag("A " + TAG + " B [Test IO-zzzzzzzz]") === "A B");
+t("strip leaves other text alone", G.stripTag("Sale [Test] now") === "Sale [Test] now");
+const d = G.guardDecision;
+t("Launch blocked when the SAVED subject is tagged", d("Launch", false, false, true) === "block");
+t("Schedule blocked when the live field is tagged", d("Schedule", false, true, false) === "block");
+t("Save and Launch blocked when tagged", d("Save and Launch", false, false, true) === "block");
+t("Save blocked while the live field is tagged", d("Save", false, true, false) === "block");
+t("Save ALLOWED when only the saved copy is tagged (saving a clean field fixes it)", d("Save", false, false, true) === "allow");
+t("Proofly's own test send (inside the Test dialog) is never blocked", d("Save and Send", true, true, true) === "allow");
+t("nothing blocked when nothing is tagged", d("Launch", false, false, false) === "allow" && d("Save", false, false, false) === "allow");
+t("design screen's real button \"Save and Continue\" is blocked while the field is tagged", d("Save and Continue", false, true, false) === "block");
+t("\"Save as Draft\" on the launch screen is allowed (doesn't send anything)", d("Save as Draft", false, false, true) === "allow");
+t("unrelated buttons are never blocked", d("Preview and Test Message", false, true, true) === "allow" && d("Cancel", false, true, true) === "allow");
+console.log(fail ? `${fail} of ${n} tag-guard checks FAILED` : `ALL ${n} TAG-GUARD CHECKS PASSED`);
+process.exit(fail ? 1 : 0);
