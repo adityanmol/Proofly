@@ -38,7 +38,9 @@ const j = async (p, o) => { const r = await fetch(B + p, o); let b = null; try {
 const post = (p, body, tok) => j(p, { method: "POST", headers: Object.assign({ "content-type": "application/json" }, tok ? { authorization: "Bearer " + tok } : {}), body: JSON.stringify(body || {}) });
 const auth = (t) => ({ headers: { authorization: "Bearer " + t } });
 let seq = 0;
-const deliver = (owner, subject) => { const id = `t${owner}x${++seq}pad000`.replace(/[^A-Za-z0-9_-]/g, ""); TESTS.push({ id, subject, date: now() }); return id; };
+// Since v1.4.1 the script appends its run's marker (now "| IO-…") to the subject it sends;
+// pass the run's marker so the delivered subject carries it, like a real send.
+const deliver = (owner, subject, marker) => { const id = `t${owner}x${++seq}pad000`.replace(/[^A-Za-z0-9_-]/g, ""); TESTS.push({ id, subject: marker ? subject + " " + marker : subject, date: now() }); return id; };
 const ownerOf = (testId) => testId.slice(1, testId.indexOf("x"));
 let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); };
 
@@ -75,7 +77,8 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   ok("different subjects run in parallel");
   assert.deepEqual((await j(`/api/runs/${a.b.runId}/test`, auth(a.b.runToken))).b, { pending: true });
   TESTS.push({ id: "testOLD000", subject: "Acme weekly deals", date: now() - 600 });
-  const ga = deliver("G", "Globex new arrivals"), aa = deliver("A", "[Test] Acme weekly deals");
+  assert(/^\| IO-[A-Za-z0-9_-]{8}$/.test(a.b.marker) && a.b.marker !== b.b.marker); ok("each run gets its own random subject marker, format \"| IO-xxxxxxxx\"");
+  const ga = deliver("G", "Globex new arrivals", b.b.marker), aa = deliver("A", "[Test] Acme weekly deals", a.b.marker);
   const ca = await j(`/api/runs/${a.b.runId}/test`, auth(a.b.runToken));
   const cb = await j(`/api/runs/${b.b.runId}/test`, auth(b.b.runToken));
   assert.equal(ca.b.testId, aa); assert.equal(cb.b.testId, ga); ok("each run claims its own email, older emails ignored");
@@ -123,6 +126,20 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   assert.equal(sc.headers.get("x-content-type-options"), "nosniff"); ok("served script has no secrets");
   assert.equal((await j("/api/runs/x/test", { headers: { origin: "https://evil.com" } })).s, 403); ok("foreign browser origin refused");
 
+  console.log("subject marker (v1.4.1)");
+  const M1 = await post("/api/runs", { partner: "acme", campaignId: "500", subject: "Marker check campaign" });
+  assert.equal(M1.s, 200);
+  deliver("X", "Marker check campaign");                                   // sent straight to the inbox, no marker
+  deliver("Y", "Marker check campaign", "| IO-AAAAAAAA");             // someone else's marker
+  assert.deepEqual((await j(`/api/runs/${M1.b.runId}/test`, auth(M1.b.runToken))).b, { pending: true });
+  ok("an email without this run's marker is never claimed, even with the same subject");
+  const m1 = deliver("M", "Marker check campaign", M1.b.marker);
+  assert.equal((await j(`/api/runs/${M1.b.runId}/test`, auth(M1.b.runToken))).b.testId, m1); ok("the email carrying this run's marker is claimed");
+  const old = I.mint("run", { rid: "oldrunwithoutmarker1", partner: "acme", campaignId: "501", variation: "", f: ["old"], t: false, iat: now(), exp: now() + 600 });
+  deliver("Z", "old", "| IO-BBBBBBBB");
+  assert.deepEqual((await j(`/api/runs/oldrunwithoutmarker1/test`, auth(old))).b, { pending: true });
+  ok("a run token from before v1.4.1 (no marker) never claims anything");
+
   console.log("same-subject lock");
   const S1 = "Teleflora Mother's Day bouquet launch";
   const A = await post("/api/runs", { partner: "tele", campaignId: "100", subject: S1 });
@@ -132,10 +149,10 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   assert.equal(other.s, 200); ok("unrelated campaign is not blocked");
   await post(`/api/runs/${A.b.runId}/sent`, {}, A.b.runToken);
   assert.equal((await post("/api/runs", { partner: "tele", campaignId: "100", subject: S1 })).s, 409); ok("still busy while A's email is in flight");
-  const aId = deliver("A", S1);
+  const aId = deliver("A", S1, A.b.marker);
   const B2 = await post("/api/runs", { partner: "tele", campaignId: "100", subject: S1 });
   assert.equal(B2.s, 200); ok("B starts as soon as A's email arrives");
-  const bId = deliver("B", S1);
+  const bId = deliver("B", S1, B2.b.marker);
   const gotB = await j(`/api/runs/${B2.b.runId}/test`, auth(B2.b.runToken));
   const gotA = await j(`/api/runs/${A.b.runId}/test`, auth(A.b.runToken));
   assert.equal(gotA.b.testId, aId); assert.equal(gotB.b.testId, bId); ok("A gets A's proofs and B gets B's, even when B polls first");
@@ -169,7 +186,7 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   assert.equal((await j(`/api/runs/${L2.b.runId}/test`, auth(L2.b.runToken))).s, 409);
   ok("if they send anyway, BOTH overlapping runs are stopped, so neither can get the other's proofs");
   assert.equal((await post("/api/runs", { partner: "tele", campaignId: "104", subject: S4 })).s, 409);
-  deliver("L", S4);
+  deliver("L", S4, L1.b.marker);
   const L3 = await post("/api/runs", { partner: "tele", campaignId: "104", subject: S4 });
   assert.equal(L3.s, 200);
   ok("the stray email is absorbed before anyone else can start, so it can never reach a later run");
@@ -187,7 +204,7 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   const SP = await post("/api/runs", { partner: "tele", campaignId: "302", subject: "Spring sale" });
   assert.equal(SP.s, 200); ok("an unrelated subject runs in parallel");
   await post(`/api/runs/${T1.b.runId}/sent`, {}, T1.b.runToken);
-  const t1 = deliver("H", "[Test] Hi");
+  const t1 = deliver("H", "[Test] Hi", T1.b.marker);
   assert.equal((await j(`/api/runs/${T1.b.runId}/test`, auth(T1.b.runToken))).b.testId, t1); ok("the short-subject run gets its own email");
   assert.equal((await post("/api/runs", { partner: "tele", campaignId: "303", subject: "{{ subject_line }}" })).s, 409); ok("an all-tag subject waits while any other run is open");
   await post(`/api/runs/${SP.b.runId}/cancel`, {}, SP.b.runToken);
@@ -196,7 +213,7 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   assert.equal(E1.s, 200); ok("an all-tag subject is accepted once nothing else is in flight");
   assert.equal((await post("/api/runs", { partner: "tele", campaignId: "304", subject: "Totally different words" })).s, 409); ok("while it is in flight, every other run waits");
   await post(`/api/runs/${E1.b.runId}/sent`, {}, E1.b.runToken);
-  const e1 = deliver("E", "Aditya, your picks");
+  const e1 = deliver("E", "Aditya, your picks", E1.b.marker);
   assert.equal((await j(`/api/runs/${E1.b.runId}/test`, auth(E1.b.runToken))).b.testId, e1); ok("the all-tag run gets its own email, then others proceed");
   assert.equal((await post("/api/runs", { partner: "tele", campaignId: "304", subject: "Totally different words" })).s, 200);
 
@@ -215,7 +232,7 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
   const O4 = await post("/api/runs", { partner: "tele", campaignId: "400", subject: S6, clientId: CID2 });
   assert.equal(O4.s, 409); assert.equal(O4.b.yours, false); assert(!O4.b.runToken);
   ok("someone else still waits, and never gets your run");
-  const o2 = deliver("O", "[Test] " + S6);
+  const o2 = deliver("O", "[Test] " + S6, O2.b.marker);
   assert.equal((await j(`/api/runs/${O3.b.runId}/test`, auth(O3.b.runToken))).b.testId, o2); ok("the picked-up run gets your own proofs");
 
   console.log("10 users, same campaign, random timing");
@@ -233,7 +250,7 @@ let passed = 0; const ok = (name) => { passed++; console.log("  ok  " + name); }
       const r = await post(`/api/runs/${u.run.runId}/sent`, {}, u.run.runToken);
       u.state = r.s === 200 ? "sent" : "start";
     } else if (u.state === "sent") {
-      if (Math.random() < 0.5) { u.mine = deliver(u.name, "[Test] " + S3); u.state = "delivered"; }
+      if (Math.random() < 0.5) { u.mine = deliver(u.name, "[Test] " + S3, u.run.marker); u.state = "delivered"; }
     } else if (u.state === "delivered") {
       const r = await j(`/api/runs/${u.run.runId}/test`, auth(u.run.runToken));
       if (r.b && r.b.testId) { u.got = r.b.testId; u.state = "done"; }

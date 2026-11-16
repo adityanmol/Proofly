@@ -1,4 +1,4 @@
-# Proofly security model (v1.4.0)
+# Proofly security model (v1.4.4)
 
 ## What is protected
 Partner email content and its rendered screenshots, the Mailgun account and its credits, and the InsiderOne sessions of the people who install the script.
@@ -55,6 +55,13 @@ Subject matching alone can't tell apart two emails with the same subject, so the
 - Only the person whose test it is can create the link (it needs that test's token). Each creation is logged (`share_created`, with partner and test id). Links are created on click, never automatically, and reused if one already exists.
 - Before returning a link, the proxy loads its public data (`/v1/preview/sharing/public/<uuid>`). Mailgun can create a link for a test its public page can't load (404 "error getting test results"); such links are never handed out.
 - Links expire after about 90 days (Mailgun's setting; checked live 2026-11-12). Until then anyone with the link can view the proofs, so share them only with people who may see that partner's email, and never put real customer data in test sends. Mailgun can disable, delete or rotate a link (`/v1/preview/sharing/{test_id}`); Proofly doesn't expose that yet.
+
+## Subject tag and tag guard (v1.4.1 to v1.4.2)
+- Each run gets a random tag, appended as ` | IO-a1B2c3D4` (v1.4.4; InsiderOne already prefixes test sends with "Test - ", so the older `[Test IO-…]` wrapper was dropped; the guard still recognises both). The script adds it to the Subject just before the test send and puts the subject back afterwards; the proxy only claims an email carrying that run's tag. An email without it (sent straight to the inbox, or another partner's run) can never be claimed. Runs without a tag (launch screen, or the field couldn't be found or written) refuse to guess. The Subject is found by its label ("Subject", "Subject Line", optional "*"), the Liquid-on CodeMirror editor, or ids/test ids containing "subject" (never the preheader), so it works with Liquid Tags on or off. If it still fails, the console logs a description of the Subject area (no subject text).
+- Risk: a tag left in the Subject could reach customers. InsiderOne's test button is "Save and Send", so the tagged subject may be SAVED with the campaign.
+- Tag guard: on every campaign screen the script checks the live Subject every 3 s and the saved campaign every 30 s and 2.5 s / 8 s after each send. While either is tagged it shows a red toast (bottom-right, once per campaign and state, again whenever a Save/Launch click is blocked, auto-hides after 10 s; "Remove tag" in the editor) and blocks Launch/Schedule; Save is blocked only while the live field is tagged (saving a clean field fixes the saved copy). Real button labels checked live on 2026-11-17: "Save and Continue" (design), "Save as Draft" / #save-and-next (launch).
+- "Test - " at the start of test subjects is added by InsiderOne's test send (saved subject vs subject received by Mailgun, checked 2026-11-17), not by Mailgun. It is the same for every test, so it can't identify a run, and Proofly can't change it.
+- Limits: the guard only runs where the userscript is installed; anyone launching from a browser without Proofly isn't protected. Check for "[Test IO-" in subjects before launches until the tag flow is proven.
 
 ## Refreshing a proof
 - "Refresh proof" (on the large preview) asks Mailgun to re-render that one client (`PUT /v1/preview/tests/{id}/results/reprocess`, JSON `{"clients":[...]}`, checked live 2026-11-12). Mailgun allows about 20 refreshes per test and reports how many are left.
