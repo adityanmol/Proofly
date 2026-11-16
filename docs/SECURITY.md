@@ -1,4 +1,4 @@
-# Proofly security model (v1.4.2)
+# Proofly security model (v1.4.3)
 
 ## What is protected
 Partner email content and its rendered screenshots, the Mailgun account and its credits, and the InsiderOne sessions of the people who install the script.
@@ -59,7 +59,8 @@ Subject matching alone can't tell apart two emails with the same subject, so the
 ## Subject tag and tag guard (v1.4.1 to v1.4.2)
 - Each run gets a random tag, for example `[Test IO-a1B2c3D4]`. The script adds it to the Subject just before the test send and puts the subject back afterwards; the proxy only claims an email carrying that run's tag. An email without it (sent straight to the inbox, or another partner's run) can never be claimed. Runs without a tag (launch screen, or the field couldn't be written) refuse to guess.
 - Risk: a tag left in the Subject could reach customers. InsiderOne's test button is "Save and Send", so the tagged subject may be SAVED with the campaign.
-- Tag guard: on every campaign screen the script checks the live Subject every 3 s and the saved campaign every 30 s and 2.5 s / 8 s after each send. While either is tagged it shows a red bar (with "Remove tag" in the editor) and blocks Launch/Schedule; Save is blocked only while the live field is tagged (saving a clean field fixes the saved copy). Real button labels checked live on 2026-11-17: "Save and Continue" (design), "Save as Draft" / #save-and-next (launch).
+- Tag guard: on every campaign screen the script checks the live Subject every 3 s and the saved campaign every 30 s and 2.5 s / 8 s after each send. While either is tagged it shows a red toast (bottom-right, once per campaign and state, again whenever a Save/Launch click is blocked, auto-hides after 10 s; "Remove tag" in the editor) and blocks Launch/Schedule; Save is blocked only while the live field is tagged (saving a clean field fixes the saved copy). Real button labels checked live on 2026-11-17: "Save and Continue" (design), "Save as Draft" / #save-and-next (launch).
+- "Test - " at the start of test subjects is added by InsiderOne's test send (saved subject vs subject received by Mailgun, checked 2026-11-17), not by Mailgun. It is the same for every test, so it can't identify a run, and Proofly can't change it.
 - Limits: the guard only runs where the userscript is installed; anyone launching from a browser without Proofly isn't protected. Check for "[Test IO-" in subjects before launches until the tag flow is proven.
 
 ## Refreshing a proof
