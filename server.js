@@ -187,6 +187,13 @@ function subjectMatches(frags, actual) {
   for (const f of frags) { const i = a.indexOf(f, from); if (i < 0) return false; from = i + f.length; }
   return true; // no literal text = matches any subject
 }
+// A unique per-run marker the userscript appends to the subject it sends, e.g. the core
+// "IO-a1B2c3D4" shown as "[Test IO-a1B2c3D4]". The claim requires this exact core in the
+// test's subject, so ONLY the email this run actually sent can be claimed - a test sent
+// straight to Mailgun by anyone else (no marker) can never be mistaken for this run's. The
+// token is random base64url; matching is case-sensitive, and subjects pass through Mailgun
+// verbatim, so two different tokens can never be confused.
+function newMarkerCore() { return "IO-" + b64u(crypto.randomBytes(6)); }
 
 /* ------------------------------------------------------------- run state */
 
@@ -226,13 +233,21 @@ function conflicts(a, b) {
 async function tryClaim(run) {
   const existing = claimsByRun.get(run.rid);
   if (existing) return existing.testId;
+  // A run with no marker (only a pre-marker token still in flight during a deploy) can never
+  // be identified safely on the shared inbox, so we REFUSE rather than fall back to a loose
+  // subject match - that fallback could hand an old session a stranger's (or a new run's)
+  // test. Such a run simply gets no claim; the user clicks Refresh to run a marked one.
+  if (!run.mk) return null;
   const list = await mgFetch(`/v2/preview/tests?from=${Math.max(0, run.iat - 60)}&results=50&page=1`);
   const tests = Array.isArray(list) ? list : (list.items || []);
   const candidates = tests
     .filter((t) => t && RE_TEST.test(String(t.id || "")))
     .filter((t) => Number(t.date) >= run.iat)                 // arrived after the run began
     .filter((t) => !claimsByTest.has(String(t.id)))            // not someone else's
-    .filter((t) => subjectMatches(run.f, t.subject))           // this run's email
+    // The per-run marker the userscript put in the subject it sent. An email sent to Mailgun
+    // by anyone else (directly, or another partner's run) does not carry THIS run's marker,
+    // so it can never be claimed here - this is what closes the cross-tenant leak.
+    .filter((t) => String(t.subject || "").indexOf(run.mk) >= 0)
     .sort((a, b) => Number(a.date) - Number(b.date));          // the first one sent
   if (!candidates.length) return null;
   const testId = String(candidates[0].id);
@@ -339,7 +354,7 @@ app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), async (
       // Your own earlier email is still on its way: pick that run up again instead of
       // queueing behind it. Its proofs load as soon as it lands.
       const l = ownSent.sort((a, z) => z.iat - a.iat)[0];
-      const runToken = mint("run", { rid: l.rid, partner: l.partner, campaignId: l.campaignId, variation: l.variation || "", f: l.f, t: l.t, c: l.cid, iat: l.iat, exp: l.runExp });
+      const runToken = mint("run", { rid: l.rid, partner: l.partner, campaignId: l.campaignId, variation: l.variation || "", f: l.f, t: l.t, mk: l.mk, c: l.cid, iat: l.iat, exp: l.runExp });
       log("INFO", "run_resumed", { rid: l.rid, ip: req.ip, partner, campaignId });
       return res.status(409).json({ error: "busy", yours: true, runId: l.rid, runToken, sameCampaign: l.partner === partner && l.campaignId === campaignId });
     }
@@ -355,10 +370,11 @@ app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), async (
   if (limited("runs", req.ip, CFG.runsPerHour, 3600000)) { log("WARNING", "run_rate_limited", { ip: req.ip }); return res.status(429).json({ error: "rate_limited" }); }
   const rid = b64u(crypto.randomBytes(18));
   const iat = nowSec(), exp = iat + CFG.runTtl;
-  locks.set(rid, { rid, iat, f: frags, t: me.t, partner, campaignId, variation, cid, runExp: exp, state: "open", exp: iat + CFG.lockOpen });
-  const runToken = mint("run", { rid, partner, campaignId, variation, f: frags, t: me.t, c: cid, iat, exp });
+  const mk = newMarkerCore();
+  locks.set(rid, { rid, iat, f: frags, t: me.t, mk, partner, campaignId, variation, cid, runExp: exp, state: "open", exp: iat + CFG.lockOpen });
+  const runToken = mint("run", { rid, partner, campaignId, variation, f: frags, t: me.t, mk, c: cid, iat, exp });
   log("INFO", "run_created", { rid, ip: req.ip, partner, campaignId, variation, subjectHash: sha256(subject).slice(0, 16) });
-  res.json({ runId: rid, runToken, inbox: CFG.inbox, expiresAt: exp });
+  res.json({ runId: rid, runToken, inbox: CFG.inbox, marker: "[Test " + mk + "]", expiresAt: exp });
 });
 
 // 2) Claim this run's test. Returns {pending:true} until it arrives.
@@ -380,7 +396,7 @@ app.post("/api/runs/:rid/sent", api, (req, res) => {
   let l = locks.get(run.rid);
   if (!l && !claimsByRun.has(run.rid)) {
     // The hold lapsed (e.g. laptop slept) and this email is already on its way.
-    l = { rid: run.rid, iat: run.iat, f: run.f, t: !!run.t, partner: run.partner, campaignId: run.campaignId, variation: run.variation || "", cid: run.c || "", runExp: run.exp, state: "open", exp: 0 };
+    l = { rid: run.rid, iat: run.iat, f: run.f, t: !!run.t, mk: run.mk, partner: run.partner, campaignId: run.campaignId, variation: run.variation || "", cid: run.c || "", runExp: run.exp, state: "open", exp: 0 };
     // Runs from the same browser are the same person; they never stop each other.
     const holders = [...locks.values()].filter((x) => conflicts(x, l) && !(l.cid && x.cid === l.cid));
     locks.set(run.rid, l);
@@ -408,7 +424,7 @@ app.post("/api/runs/:rid/hold", api, (req, res) => {
   let l = locks.get(run.rid);
   if (!l && !claimsByRun.has(run.rid) && !voided.has(run.rid)) {
     // The hold lapsed (tab or laptop asleep). Take it back if nobody conflicting holds it.
-    const me = { rid: run.rid, iat: run.iat, f: run.f, t: !!run.t, partner: run.partner, campaignId: run.campaignId, variation: run.variation || "", cid: run.c || "", runExp: run.exp, state: "open", exp: 0 };
+    const me = { rid: run.rid, iat: run.iat, f: run.f, t: !!run.t, mk: run.mk, partner: run.partner, campaignId: run.campaignId, variation: run.variation || "", cid: run.c || "", runExp: run.exp, state: "open", exp: 0 };
     if (![...locks.values()].some((x) => conflicts(x, me) && !(me.cid && x.cid === me.cid))) { locks.set(run.rid, me); l = me; log("INFO", "hold_reacquired", { rid: run.rid }); }
   }
   if (l && l.state === "open") l.exp = nowSec() + CFG.lockOpen;
