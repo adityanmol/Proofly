@@ -7,7 +7,7 @@ const code = src.slice(from, src.indexOf("\n  }\n", rs) + 4);
 function load(html) {
   const dom = new JSDOM("<!doctype html><body>" + html + "</body>", { pretendToBeVisual: true });
   const W = dom.window, D = W.document;
-  W.HTMLElement.prototype.getBoundingClientRect = function () { return { width: 100, height: 20 }; };   // everything "visible"
+  W.HTMLElement.prototype.getBoundingClientRect = function () { return this.classList && this.classList.contains("hidden-ta") ? { width: 0, height: 0 } : { width: 100, height: 20 }; };   // visible unless marked hidden
   const api = new Function("W", "D", "HTMLInputElement", "HTMLTextAreaElement", "InputEvent", "Event",
     "function isVisible(el){ var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }\n" + code + "; return { subjectFieldEl, fieldTextOf, setFieldText, injectMarker, restoreSubject };")(W, D, W.HTMLInputElement, W.HTMLTextAreaElement, W.InputEvent, W.Event);
   return { D, api };
@@ -19,6 +19,7 @@ const cases = [
   ["Liquid OFF: plain input, label \"Subject Line *\"", '<label>Subject Line *</label><div><div><input type="text" value="Fall sale"></div></div><label>Preheader</label><div><input type="text" value="pre"></div>', "INPUT"],
   ["Liquid OFF: input without a type attribute", '<span>Subject</span><div><input value="Fall sale"></div>', "INPUT"],
   ["Liquid OFF: contenteditable rich field", '<p>Subject</p><div class="rich"><div contenteditable="true">Fall sale</div></div>', "DIV"],
+  ["Liquid OFF (real InsiderOne layout): plaintext-only editor + hidden textarea", '<p>Subject and Preheader</p><fieldset id="subject-container"><label data-testid="subject-label"><span>Subject</span></label><div data-testid="subject-input-area"><fieldset data-testid="subject-0-wrapper" style="display:none"><textarea id="subject-0" class="hidden-ta">Fall sale</textarea></fieldset><div class="editor"><div id="subject-0-attribute" contenteditable="plaintext-only">Fall sale</div></div></div></fieldset><fieldset id="pre-header-container"><div contenteditable="plaintext-only" id="pre-header-0-attribute">pre</div></fieldset>', "DIV"],
   ["Liquid OFF: textarea found by test id, no label", '<div data-testid="subject-input-wrapper"><textarea>Fall sale</textarea></div><div data-testid="preheader-input"><textarea>pre</textarea></div>', "TEXTAREA"],
   ["Preheader listed FIRST is never picked", '<div data-testid="preheader-input"><input type="text" value="pre"></div><div id="subject-field"><input type="text" value="Fall sale"></div>', "INPUT"],
 ];
