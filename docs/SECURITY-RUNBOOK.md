@@ -25,7 +25,7 @@ A second, independent Proofly runs from the `pre-prod` branch so changes can be 
 | --- | --- | --- |
 | Branch | `main` | `pre-prod` |
 | Cloud Run service | `mailgun-inspect-proxy` | `mailgun-inspect-proxy-preprod` |
-| Script in Tampermonkey | "Proofly" | "Proofly (pre-prod)", button reads "Preview with Proofly*" |
+| Script in Tampermonkey | "Proofly" | "Proofly (pre-prod)", amber "Preview with Proofly" button with a superscript PRE badge (prod stays blue) |
 | Install / update URL | `https://mailgun-inspect-proxy-624938529985.us-central1.run.app/proofly.user.js` | `https://mailgun-inspect-proxy-preprod-624938529985.us-central1.run.app/proofly.user.js` |
 | Mailgun inbox address | prod inbox | its own, separate pre-prod inbox (entered at the `setup.sh` prompt; never stored in the repo) |
 | Mailgun API key | must be able to see the prod inbox's tests | must be able to see the pre-prod inbox's tests (a key that can't see that inbox's folder never finds a test) |
