@@ -17,6 +17,25 @@ The finding IDs (C1, H4 and so on) match the Proofly Security Review doc.
 - [ ] **Deploy the hardened server.** Either run `bash setup.sh` once from a copy of the code in Cloud Shell (fastest), or do the one-time setup under "Standard release process" and push the release tag.
 - [ ] Tell users to update. Tampermonkey > Proofly > Check for updates. The new version asks them to tick "Authorized" themselves.
 
+## Pre-prod environment (test before main)
+
+A second, independent Proofly runs from the `pre-prod` branch so changes can be tried before they reach `main` and the team.
+
+| | Prod | Pre-prod |
+| --- | --- | --- |
+| Branch | `main` | `pre-prod` |
+| Cloud Run service | `mailgun-inspect-proxy` | `mailgun-inspect-proxy-preprod` |
+| Script in Tampermonkey | "Proofly" | "Proofly (pre-prod)", button reads "Preview with Proofly (pre-prod)" |
+| Install / update URL | `https://mailgun-inspect-proxy-624938529985.us-central1.run.app/proofly.user.js` | `https://mailgun-inspect-proxy-preprod-624938529985.us-central1.run.app/proofly.user.js` |
+| Mailgun account and inbox | shared | shared (each run's own subject tag keeps prod and pre-prod tests apart) |
+
+The proxy serves the same `proofly.user.js` per channel (`PROOFLY_CHANNEL`): pre-prod gets its own name, namespace, proxy URL and label, so both scripts can be installed. If both are enabled at once, the first to load wins and the other stays off (console note); disable one in Tampermonkey while testing.
+
+**Release flow**
+1. Push to `pre-prod`. In Cloud Shell, deploy that code to pre-prod: `PROOFLY_CHANNEL=preprod SECRETS_MODE=plaintext bash setup.sh`. `/health` on the pre-prod URL shows `"channel":"preprod"`.
+2. In Tampermonkey: disable "Proofly", enable "Proofly (pre-prod)", test.
+3. When happy: merge `pre-prod` into `main`, deploy prod as usual (`SECRETS_MODE=plaintext bash setup.sh`), then switch back to "Proofly" in Tampermonkey.
+
 ## Standard release process (deploy from GitHub tags)
 
 Server and script ship together, built by Google Cloud from a release tag. Nobody uploads code, and a merge to `main` alone changes nothing for users.

@@ -1,6 +1,6 @@
 {
   "name": "mailgun-inspect-proxy",
-  "version": "1.4.6",
+  "version": "1.5.0",
   "description": "Proofly proxy: read-only bridge to the Mailgun Inspect (Email Preview) API. Holds all secrets server-side; access is bound to per-run tokens created from inside InsiderOne.",
   "main": "server.js",
   "type": "commonjs",
@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node test/smoke.js ./server.js && node test/recipients.js ./proofly.user.js && node test/tagguard.js ./proofly.user.js && node test/toast.js ./proofly.user.js && node test/subjectfield.js ./proofly.user.js && node test/renew.js ./proofly.user.js"
+    "test": "node test/smoke.js ./server.js && node test/recipients.js ./proofly.user.js && node test/tagguard.js ./proofly.user.js && node test/toast.js ./proofly.user.js && node test/subjectfield.js ./proofly.user.js && node test/renew.js ./proofly.user.js && node test/channel.js ./server.js"
   },
   "dependencies": {
     "express": "^4.21.2"

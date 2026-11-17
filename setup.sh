@@ -26,7 +26,14 @@ if [ -z "${PROJECT_ID:-}" ] || [ "$PROJECT_ID" = "(unset)" ]; then
   read -rp "GCP project ID (must be a company-owned project): " PROJECT_ID
   gcloud config set project "$PROJECT_ID" >/dev/null
 fi
-SERVICE="${SERVICE:-mailgun-inspect-proxy}"
+# PROOFLY_CHANNEL=preprod deploys a separate pre-prod copy (service mailgun-inspect-proxy-preprod)
+# that serves "Proofly (pre-prod)" pointed at its own URL. Default: prod.
+case "${PROOFLY_CHANNEL:-prod}" in
+  preprod|pre-prod) PROOFLY_CHANNEL=preprod; DEFAULT_SERVICE=mailgun-inspect-proxy-preprod ;;
+  *)                PROOFLY_CHANNEL=prod;    DEFAULT_SERVICE=mailgun-inspect-proxy ;;
+esac
+SERVICE="${SERVICE:-$DEFAULT_SERVICE}"
+echo "Channel: $PROOFLY_CHANNEL"
 RUNTIME_SA_NAME="${RUNTIME_SA_NAME:-proofly-proxy}"
 RUNTIME_SA="${RUNTIME_SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
 echo "Project: $PROJECT_ID   Service: $SERVICE"
@@ -96,7 +103,7 @@ if [ "$SECRETS_MODE" = "plaintext" ]; then
     --ingress all \
     --cpu 1 --memory 256Mi --min-instances 0 --max-instances 1 --concurrency 80 --timeout 60 \
     --clear-secrets \
-    --set-env-vars "^|^MAILGUN_BASE=${BASE}|PUBLIC_BASE_URL=${PUBLIC_BASE_URL}|ALLOWED_ORIGINS=https://*.inone.useinsider.com|MAILGUN_API_KEY=${MG_KEY}|MAILGUN_INBOX=${MG_INBOX}|SIGNING_SECRET=${SIGNING}"
+    --set-env-vars "^|^MAILGUN_BASE=${BASE}|PUBLIC_BASE_URL=${PUBLIC_BASE_URL}|ALLOWED_ORIGINS=https://*.inone.useinsider.com|PROOFLY_CHANNEL=${PROOFLY_CHANNEL}|MAILGUN_API_KEY=${MG_KEY}|MAILGUN_INBOX=${MG_INBOX}|SIGNING_SECRET=${SIGNING}"
   unset MG_KEY MG_INBOX SIGNING
   URL="$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')"
   echo
@@ -161,7 +168,7 @@ gcloud run deploy "$SERVICE" \
   --allow-unauthenticated \
   --ingress all \
   --cpu 1 --memory 256Mi --min-instances 0 --max-instances 1 --concurrency 80 --timeout 60 \
-  --set-env-vars "MAILGUN_BASE=${BASE},PUBLIC_BASE_URL=${PUBLIC_BASE_URL},ALLOWED_ORIGINS=https://*.inone.useinsider.com" \
+  --set-env-vars "MAILGUN_BASE=${BASE},PUBLIC_BASE_URL=${PUBLIC_BASE_URL},ALLOWED_ORIGINS=https://*.inone.useinsider.com,PROOFLY_CHANNEL=${PROOFLY_CHANNEL}" \
   --set-secrets "MAILGUN_API_KEY=MAILGUN_API_KEY:latest,MAILGUN_INBOX=MAILGUN_INBOX:latest,SIGNING_SECRET=SIGNING_SECRET:latest"
 # --set-env-vars and --set-secrets REPLACE the whole set, so the old PROXY_TOKEN secret and
 # GITHUB_TOKEN live-pull variables are removed from the service by this deploy.

@@ -39,6 +39,8 @@
  *   IMG_URL_TTL_SEC      (optional) signed image URL lifetime, default 300
  *   RATE_LIMIT_PER_MIN   (optional) API requests per IP per minute, default 300 (offices share one IP)
  *   RUNS_PER_HOUR        (optional) runs created per IP per hour, default 60
+ *   PROOFLY_CHANNEL      (optional) "prod" (default) or "preprod". The pre-prod service serves the
+ *                        script as "Proofly (pre-prod)", pointed at ITS OWN URL, so both can be installed.
  *   PORT                 (set by Cloud Run, default 8080)
  */
 "use strict";
@@ -308,8 +310,26 @@ function api(req, res, next) {
 
 // The userscript is served ONLY from the reviewed copy baked into this image. There is
 // no live pull from GitHub: a release requires a reviewed merge AND a redeploy.
+// The script in the repo points at the production proxy. Each service serves it pointed at
+// its OWN public URL; the pre-prod channel also gets its own name/namespace (so Tampermonkey
+// treats it as a separate script) and a "(pre-prod)" label.
+const CHANNEL = /^pre-?prod$/i.test(env("PROOFLY_CHANNEL", "prod")) ? "preprod" : "prod";
+const BAKED_ORIGIN = "https://mailgun-inspect-proxy-624938529985.us-central1.run.app";
+function channelize(src) {
+  let out = src;
+  if (CFG.publicBase && CFG.publicBase !== BAKED_ORIGIN) {
+    out = out.split(BAKED_ORIGIN).join(CFG.publicBase)
+             .split(BAKED_ORIGIN.replace(/^https:\/\//, "")).join(CFG.publicBase.replace(/^https?:\/\//, ""));
+  }
+  if (CHANNEL === "preprod") {
+    out = out.replace(/^(\/\/ @name\s+)Proofly\s*$/m, "$1Proofly (pre-prod)")
+             .replace(/^(\/\/ @namespace\s+)InsiderOne\s*$/m, "$1InsiderOne-preprod")
+             .replace('var CHANNEL = "prod";', 'var CHANNEL = "preprod";');
+  }
+  return out;
+}
 let SCRIPT = null;
-try { SCRIPT = fs.readFileSync(path.join(__dirname, "proofly.user.js"), "utf8"); } catch (e) { SCRIPT = null; }
+try { SCRIPT = channelize(fs.readFileSync(path.join(__dirname, "proofly.user.js"), "utf8")); } catch (e) { SCRIPT = null; }
 const SCRIPT_META = SCRIPT ? ((SCRIPT.match(/\/\/ ==UserScript==[\s\S]*?\/\/ ==\/UserScript==/) || [SCRIPT])[0]) : null;
 const SCRIPT_SHA = SCRIPT ? sha256(SCRIPT) : "";
 app.get(["/proofly.user.js", "/proofly.meta.js"], (req, res) => {
@@ -322,7 +342,7 @@ app.get(["/proofly.user.js", "/proofly.meta.js"], (req, res) => {
 
 // Cloud Run reserves URL paths ending in "z" (its front end answers /healthz itself), so
 // the reachable health check is /health; /healthz is kept for local runs.
-app.get(["/health", "/healthz"], (req, res) => res.json({ ok: true, scriptSha256: SCRIPT_SHA.slice(0, 12) }));
+app.get(["/health", "/healthz"], (req, res) => res.json({ ok: true, channel: CHANNEL, scriptSha256: SCRIPT_SHA.slice(0, 12) }));
 
 // 1) Register a run. Called by the userscript from inside InsiderOne BEFORE it sends.
 app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), async (req, res) => {
@@ -685,6 +705,6 @@ app.use((err, req, res, next) => { log("ERROR", "unhandled", { msg: String(err &
 
 if (require.main === module) {
   const PORT = intEnv("PORT", 8080);
-  app.listen(PORT, () => log("INFO", "listening", { port: PORT, mailgunBase: CFG.base, scriptSha256: SCRIPT_SHA }));
+  app.listen(PORT, () => log("INFO", "listening", { port: PORT, channel: CHANNEL, mailgunBase: CFG.base, scriptSha256: SCRIPT_SHA }));
 }
 module.exports = { app, _internals: { fragments, hasTags, subjectMatches, literalChars, verify, mint, imgHostAllowed, conflicts, locks } };
