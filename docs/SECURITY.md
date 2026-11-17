@@ -1,4 +1,4 @@
-# Proofly security model (v1.4.5)
+# Proofly security model (v1.4.6)
 
 ## What is protected
 Partner email content and its rendered screenshots, the Mailgun account and its credits, and the InsiderOne sessions of the people who install the script.
@@ -24,8 +24,8 @@ The script shows the button and runs tests only when InsiderOne marks the user a
    - matches the run's subject (literal text, in order; merge tags are ignored),
    - hasn't been claimed by another run.
 
-   The proxy returns a **test token**, valid for one hour and only for that test.
-5. `GET /api/tests/:id` and `GET /api/tests/:id/clients` only accept that test's token. Screenshots are served through signed `/img` links that last 5 minutes. They're fetched only from allowlisted HTTPS hosts, with redirects re-checked and a 20 MB cap.
+   The proxy returns a **test token**, valid for 8 hours and only for that test (long enough to renew image links for proofs kept open or reopened).
+5. `GET /api/tests/:id` and `GET /api/tests/:id/clients` only accept that test's token. Screenshots are served through signed `/img` links that last 5 minutes; the panel asks for fresh links for the same test when they expire (reopening saved proofs, or an image failing to load), never a new test. They're fetched only from allowlisted HTTPS hosts, with redirects re-checked and a 20 MB cap.
 
 There is no endpoint that lists tests, and none that takes an arbitrary test id.
 

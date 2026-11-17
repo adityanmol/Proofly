@@ -34,7 +34,8 @@
  *   RUN_TTL_SEC          (optional) run lifetime, default 1200
  *   LOCK_OPEN_SEC        (optional) open-run hold without a heartbeat from the panel, default 90
  *   LOCK_SENT_SEC        (optional) how long a sent run holds its subject waiting for delivery, default 600
- *   TEST_TTL_SEC         (optional) test-read token lifetime, default 3600
+ *   TEST_TTL_SEC         (optional) test-read token lifetime, default 28800 (8 h: lets the
+ *                                   panel renew image links for proofs kept open or reopened)
  *   IMG_URL_TTL_SEC      (optional) signed image URL lifetime, default 300
  *   RATE_LIMIT_PER_MIN   (optional) API requests per IP per minute, default 300 (offices share one IP)
  *   RUNS_PER_HOUR        (optional) runs created per IP per hour, default 60
@@ -66,7 +67,7 @@ const CFG = {
   runTtl: intEnv("RUN_TTL_SEC", 1200),
   lockOpen: intEnv("LOCK_OPEN_SEC", 90),
   lockSent: intEnv("LOCK_SENT_SEC", 600),
-  testTtl: intEnv("TEST_TTL_SEC", 3600),
+  testTtl: intEnv("TEST_TTL_SEC", 28800),
   imgTtl: intEnv("IMG_URL_TTL_SEC", 300),
   rateLimit: intEnv("RATE_LIMIT_PER_MIN", 300),
   runsPerHour: intEnv("RUNS_PER_HOUR", 60),
