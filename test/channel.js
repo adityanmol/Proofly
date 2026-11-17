@@ -19,7 +19,7 @@ const pre = serve("preprod", PRE);
 t("pre-prod has its own name and namespace (a separate Tampermonkey script)", /^\/\/ @name\s+Proofly \(pre-prod\)$/m.test(pre.sc) && /^\/\/ @namespace\s+InsiderOne-preprod$/m.test(pre.sc));
 t("pre-prod talks to and updates from its OWN proxy only", pre.sc.indexOf(PROD) < 0 && pre.sc.indexOf(PROD.replace("https://", "")) < 0 && /@connect\s+mailgun-inspect-proxy-preprod-/.test(pre.sc) && /@updateURL\s+https:\/\/mailgun-inspect-proxy-preprod-/.test(pre.sc) && pre.sc.indexOf('PROXY_URL: "' + PRE + '"') >= 0);
 t("pre-prod script runs as channel preprod", pre.sc.indexOf('var CHANNEL = "preprod";') >= 0 && pre.h.channel === "preprod");
-{ const lab = (src, ch) => new Function("CHANNEL", src.slice(src.indexOf("  var CTA_MARK = "), src.indexOf("\n", src.indexOf("  var CTA_MARK = "))) + "; return 'Preview with Proofly' + CTA_MARK;")(ch);
+{ const lab = (src, ch) => new Function("CHANNEL", src.slice(src.indexOf("  var CTA_MARK = "), src.indexOf("\n", src.indexOf("  var CTA_MARK = "))).split("//")[0] + "; return 'Preview with Proofly' + CTA_MARK;")(ch);
   t("button reads \"Preview with Proofly*\" in pre-prod and \"Preview with Proofly\" in prod", lab(pre.sc, "preprod") === "Preview with Proofly*" && lab(prod.sc, "prod") === "Preview with Proofly"); }
 t("pre-prod script still parses", (() => { try { new Function(pre.sc.replace(/^\(function \(\) \{/m, "(function () {")); return true; } catch (e) { return false; } })());
 console.log(fail ? fail + " channel checks FAILED" : "ALL CHANNEL CHECKS PASSED"); process.exit(fail ? 1 : 0);
