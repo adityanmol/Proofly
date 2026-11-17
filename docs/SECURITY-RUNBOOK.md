@@ -27,12 +27,13 @@ A second, independent Proofly runs from the `pre-prod` branch so changes can be 
 | Cloud Run service | `mailgun-inspect-proxy` | `mailgun-inspect-proxy-preprod` |
 | Script in Tampermonkey | "Proofly" | "Proofly (pre-prod)", button reads "Preview with Proofly (pre-prod)" |
 | Install / update URL | `https://mailgun-inspect-proxy-624938529985.us-central1.run.app/proofly.user.js` | `https://mailgun-inspect-proxy-preprod-624938529985.us-central1.run.app/proofly.user.js` |
-| Mailgun account and inbox | shared | shared (each run's own subject tag keeps prod and pre-prod tests apart) |
+| Mailgun inbox address | prod inbox | its own, separate pre-prod inbox (entered at the `setup.sh` prompt; never stored in the repo) |
+| Mailgun API key | must be able to see the prod inbox's tests | must be able to see the pre-prod inbox's tests (a key that can't see that inbox's folder never finds a test) |
 
 The proxy serves the same `proofly.user.js` per channel (`PROOFLY_CHANNEL`): pre-prod gets its own name, namespace, proxy URL and label, so both scripts can be installed. If both are enabled at once, the first to load wins and the other stays off (console note); disable one in Tampermonkey while testing.
 
 **Release flow**
-1. Push to `pre-prod`. In Cloud Shell, deploy that code to pre-prod: `PROOFLY_CHANNEL=preprod SECRETS_MODE=plaintext bash setup.sh`. `/health` on the pre-prod URL shows `"channel":"preprod"`.
+1. Push to `pre-prod`. In Cloud Shell, deploy that code to pre-prod: `PROOFLY_CHANNEL=preprod SECRETS_MODE=plaintext bash setup.sh`, entering the **pre-prod** inbox address at the prompt. `/health` on the pre-prod URL shows `"channel":"preprod"`.
 2. In Tampermonkey: disable "Proofly", enable "Proofly (pre-prod)", test.
 3. When happy: merge `pre-prod` into `main`, deploy prod as usual (`SECRETS_MODE=plaintext bash setup.sh`), then switch back to "Proofly" in Tampermonkey.
 

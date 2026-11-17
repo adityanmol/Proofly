@@ -42,7 +42,7 @@ InsiderOne panel  shows the proofs from short-lived signed image links
 
 ## Pre-prod
 
-A pre-prod copy ("Proofly (pre-prod)") runs from the `pre-prod` branch on its own Cloud Run service, for testing before `main`. Install it from `https://mailgun-inspect-proxy-preprod-624938529985.us-central1.run.app/proofly.user.js`; deploy it with `PROOFLY_CHANNEL=preprod SECRETS_MODE=plaintext bash setup.sh`. See "Pre-prod environment" in `docs/SECURITY-RUNBOOK.md`.
+A pre-prod copy ("Proofly (pre-prod)") runs from the `pre-prod` branch on its own Cloud Run service, for testing before `main`. Install it from `https://mailgun-inspect-proxy-preprod-624938529985.us-central1.run.app/proofly.user.js`; deploy it with `PROOFLY_CHANNEL=preprod SECRETS_MODE=plaintext bash setup.sh` and the pre-prod Mailgun inbox address (it has its own inbox). See "Pre-prod environment" in `docs/SECURITY-RUNBOOK.md`.
 
 ## Updating the tool for everyone
 
