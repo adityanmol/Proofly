@@ -14,41 +14,57 @@ The finding IDs (C1, H4 and so on) match the Proofly Security Review doc.
 - [ ] **C2/H2: Rotate the Mailgun Inspect inbox address.** Two old addresses are in git history and in every installed v1.0.x script: the current one (`qa-Ftk7...`) and an older one (`qa-ywQ4...`). In Mailgun Inspect, create a new email-in address and retire BOTH old ones. `setup.sh` stores the new one only as the `MAILGUN_INBOX` secret.
 - [ ] **Purge the old addresses and the old proxy token from history** in both repos: `bash scripts/purge-leaked-key.sh adityanmol/Proofly` and `bash scripts/purge-leaked-key.sh TriggerMail/Proofly`, pasting the key, both addresses and the old token. Rotation matters more than the purge: once rotated, the old values are useless.
 - [ ] **Retire the shared proxy token.** Deploying v1.1.0 with `setup.sh` removes `PROXY_TOKEN` from the service and disables its secret versions. Older script versions stop working at that point, which is intended.
-- [ ] **Deploy the hardened server.** Either run `bash setup.sh` once from a copy of the code in Cloud Shell (fastest), or do the one-time setup under "Standard release process" and push the release tag.
+- [ ] **Deploy the hardened server.** Run `bash setup.sh` in Cloud Shell (see "Branches, environments and releases").
 - [ ] Tell users to update. Tampermonkey > Proofly > Check for updates. The new version asks them to tick "Authorized" themselves.
 
-## Standard release process (deploy from GitHub tags)
+## Branches, environments and releases (v1.6.0)
 
-Server and script ship together, built by Google Cloud from a release tag. Nobody uploads code, and a merge to `main` alone changes nothing for users.
+Three branches, two live environments. Git decides what users run: each proxy serves `proofly.user.js` straight from its branch.
 
-### One-time setup (Google Cloud console, no code upload)
+| Branch | Purpose | Cloud Run service | Tampermonkey script |
+| --- | --- | --- | --- |
+| `staging` | day-to-day development; not served to anyone | none | none |
+| `pre-prod` | testing before release | `mailgun-inspect-proxy-preprod` | "Proofly (pre-prod)", amber button with PRE badge |
+| `main` | production | `mailgun-inspect-proxy` | "Proofly", blue button |
 
-1. **Secrets** (Secret Manager > Create secret). Create any that don't exist yet:
-   - `MAILGUN_API_KEY`: the least-privilege Mailgun key (add a new version when rotating).
-   - `MAILGUN_INBOX`: the Mailgun Inspect email-in address.
-   - `SIGNING_SECRET`: a random 64-character string.
-2. **Runtime service account** (IAM > Service accounts): create `proofly-proxy`. On each of the 3 secrets, grant it *Secret Manager Secret Accessor*. Give it no project-level roles.
-3. **Service settings** (Cloud Run > mailgun-inspect-proxy > Edit and deploy new revision):
-   - Security: service account `proofly-proxy`.
-   - Variables & Secrets: expose the 3 secrets as env vars with the same names; set `PUBLIC_BASE_URL` to the service URL and `MAILGUN_BASE` to `https://api.mailgun.net` (or the EU URL); delete `PROXY_TOKEN`, `GITHUB_TOKEN`, `GITHUB_REPO`, `GITHUB_SCRIPT_PATH`, `GITHUB_REF` and `SCRIPT_CACHE_SEC`.
-   - Scaling: max instances 1 (run claims and subject holds live in memory).
-4. **Connect the repo** (Cloud Run > mailgun-inspect-proxy > Set up continuous deployment):
-   - Source: GitHub, repository `<org>/Proofly` (the company-owned repo once transferred).
-   - Build type: Dockerfile, path `/Dockerfile`.
-   - Event: **Push new tag**, tag pattern `^v[0-9]+\.[0-9]+\.[0-9]+$`. Never "push to branch": a tag is a deliberate release, a merge is not.
-   - The build trigger runs as the Cloud Build service account; it needs *Cloud Run Developer* and *Service Account User* on `proofly-proxy` only.
-5. Limit who can create tags: in GitHub, add a tag protection rule for `v*` so only release owners can push release tags.
+Install / update URLs:
+- Prod: `https://mailgun-inspect-proxy-624938529985.us-central1.run.app/proofly.user.js`
+- Pre-prod: `https://mailgun-inspect-proxy-preprod-624938529985.us-central1.run.app/proofly.user.js`
 
-### Each release
+**Where credentials live.** Only in each service's Cloud Run settings, set by `setup.sh` (never in the repo):
 
-1. Open a PR to `pre-prod`. CI runs the secret scan and tests; a code owner reviews.
-2. Bump `@version` in `proofly.user.js` (and `version` in `package.json`), merge to `main`.
-3. Create the tag on GitHub (Releases > Draft a new release > tag `v1.2.2`). Cloud Build builds the image and deploys it, usually within 3 to 5 minutes.
-4. Check: `https://<service-url>/health` returns JSON with `scriptSha256` (only the new server has it; the old one answers with Google's 404 page), `/proofly.meta.js` shows the new `@version`, and one test in InsiderOne works.
-5. Rollback: Cloud Run > Revisions > route 100% of traffic to the previous revision. Then ship a fix as a HIGHER version, because Tampermonkey never installs an older one.
+| Setting | Prod | Pre-prod |
+| --- | --- | --- |
+| `MAILGUN_API_KEY` | key that can see the prod inbox's tests | key that can see the pre-prod inbox's tests |
+| `MAILGUN_INBOX` | prod inbox | its own pre-prod inbox |
+| `SIGNING_SECRET` | generated once, kept across deploys | its own |
+| `GITHUB_TOKEN` | fine-grained token, read-only *Contents* on `adityanmol/Proofly` | same token or its own |
+| `GITHUB_REF` (not secret) | `main` | `pre-prod` |
 
-### Why the server never reads GitHub at runtime
-Before v1.1.0 the proxy downloaded `proofly.user.js` from `main` on every request, but `server.js` only changed on a manual deploy. That split let one merge put a new script in front of every user while the old server was still running (the outage on 2026-11-11), and it let anyone with push rights run code in every InsiderOne session. Building both from one tag keeps them in step and puts a release decision in front of every change.
+The two services never share a value: running `setup.sh` for one channel cannot change the other.
+
+**How the script is served.** On a request for `proofly.user.js` the proxy fetches the file from its branch through the GitHub API with `GITHUB_TOKEN`, keeps it for 60 s (`SCRIPT_CACHE_SEC`), and serves it pointed at its own URL (pre-prod also gets its own name and namespace). A file that does not look like the Proofly userscript is refused. If GitHub fails, the proxy keeps serving the last good copy, or the copy baked into the image. `/health` shows `branch`, `scriptSource` (`github:main`, `github:pre-prod` or `image`), `scriptVersion`, and `gitError` if the last fetch failed.
+
+### Releasing a userscript change (no deploy)
+1. Work on `staging`. Run `npm test`.
+2. Bump `@version` in `proofly.user.js` (Tampermonkey only updates to a higher version). Merge `staging` into `pre-prod` and push.
+3. Within about a minute `/health` on pre-prod shows the new `scriptVersion`. In Tampermonkey: disable "Proofly", enable "Proofly (pre-prod)", Check for updates, test.
+4. When happy, merge `pre-prod` into `main` and push. Prod serves it within a minute; users get it on Tampermonkey's next update check. Switch back to "Proofly".
+
+### Releasing a server change (deploy needed)
+`server.js`, `package*.json` and the `Dockerfile` run inside Cloud Run, so they change only with a deploy. In Cloud Shell, from a checkout of the branch:
+
+- Pre-prod: `git checkout pre-prod && git pull && PROOFLY_CHANNEL=preprod bash setup.sh`
+- Prod: `git checkout main && git pull && bash setup.sh`
+
+The script prints the channel, service and branch and asks to continue. Press Enter at each prompt to keep the current key, inbox and token. If a script change needs a new server endpoint, deploy the server FIRST, then push the script, so users never run a script the server does not understand (the cause of the 2026-11-11 outage).
+
+### Rollback
+- Script: revert the commit on the branch and push a HIGHER `@version` (Tampermonkey never installs a lower one).
+- Server: Cloud Run > the service > Revisions > send 100% of traffic to the previous revision.
+
+### GitHub token
+Create a fine-grained personal access token: Repository access = only `adityanmol/Proofly`; Permissions = *Contents: Read-only*; nothing else; set an expiry and a reminder. Rotate by running `setup.sh` for each channel and pasting the new token. `setup.sh` checks the token can read the branch before deploying.
 
 ## Phase 1: harden (weeks 1-2)
 

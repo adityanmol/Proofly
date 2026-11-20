@@ -40,23 +40,26 @@ Proxy  --claims the ONE matching test for this run-->  returns a token for that 
 InsiderOne panel  shows the proofs from short-lived signed image links
 ```
 
-## Updating the tool for everyone
+## Branches and environments
 
-Releases ship the server and the script together, built by Google Cloud from a GitHub release tag:
+| Branch | Environment | Install URL |
+| --- | --- | --- |
+| `staging` | development only | none |
+| `pre-prod` | Proofly (pre-prod), amber PRE button | `https://mailgun-inspect-proxy-preprod-624938529985.us-central1.run.app/proofly.user.js` |
+| `main` | Proofly (prod), blue button | `https://mailgun-inspect-proxy-624938529985.us-central1.run.app/proofly.user.js` |
 
-1. Open a PR against `pre-prod`. CI runs the secret scan and the tests, and a code owner reviews.
-2. Bump `@version` in `proofly.user.js`, then merge to `main`.
-3. Publish a release tag on GitHub (for example `v1.2.2`). Cloud Build deploys it in a few minutes.
+Each Cloud Run proxy serves `proofly.user.js` straight from its branch (cached 60 s), so a push is a release for the userscript: bump `@version`, push, and Tampermonkey picks it up on its next update check. Flow: `staging` -> `pre-prod` (test) -> `main`.
 
-Merging to `main` alone changes nothing for users. Tampermonkey picks up the new version on its next update check.
-One-time setup, checks and rollback: see "Standard release process" in `docs/SECURITY-RUNBOOK.md`.
+## Deploying the proxy
 
-## Deploying the proxy (first time)
+Needed the first time and whenever `server.js`, `package*.json` or the `Dockerfile` change. In Google Cloud Shell, from a checkout of the branch:
 
-See the deploy steps in `setup.sh` (run it in Google Cloud Shell). It enables the APIs,
-takes the Mailgun key (hidden), auto-detects the US/EU region, stores the secrets, and
-deploys. The proxy's security model (server-side key, scoped revocable token, signed
-image URLs, CORS allowlist, rate limiting) is documented at the top of `server.js`.
+```
+git checkout main     && bash setup.sh                           # prod
+git checkout pre-prod && PROOFLY_CHANNEL=preprod bash setup.sh   # pre-prod
+```
+
+It asks for the Mailgun API key, the Mailgun inbox and a read-only GitHub token (hidden; Enter keeps the service's current value) and stores them only in that service's Cloud Run settings. Details: "Branches, environments and releases" in `docs/SECURITY-RUNBOOK.md`.
 
 ## Notes
 
