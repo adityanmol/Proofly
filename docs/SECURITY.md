@@ -1,4 +1,4 @@
-# Proofly security model (v1.4.6)
+# Proofly security model (v1.6.0)
 
 ## What is protected
 Partner email content and its rendered screenshots, the Mailgun account and its credits, and the InsiderOne sessions of the people who install the script.
@@ -6,9 +6,10 @@ Partner email content and its rendered screenshots, the Mailgun account and its 
 ## Where the secrets live
 | Secret | Where |
 | --- | --- |
-| Mailgun API key | Secret Manager by default. Currently a plain Cloud Run setting (see Accepted risks). |
+| Mailgun API key | A plain Cloud Run setting on each service (`setup.sh` default; see Accepted risks). Prod and pre-prod each have their own. |
 | Mailgun Inspect inbox address | Same as the API key (currently a plain Cloud Run setting). Never in the script or the repo. Sent to the browser only inside a successful run, because InsiderOne has to send the test to it. |
-| HMAC signing secret | Same as the API key. Signs run tokens, test tokens and image URLs. |
+| HMAC signing secret | Same as the API key. Signs run tokens, test tokens and image URLs. Kept across deploys. |
+| GitHub token | Same as the API key. Fine-grained, read-only *Contents* on `adityanmol/Proofly`, used only by the proxy to fetch `proofly.user.js` from its branch. Never sent to the browser. |
 
 **The userscript contains no secrets**, so serving it publicly is safe.
 
@@ -72,6 +73,7 @@ Subject matching alone can't tell apart two emails with the same subject, so the
 | --- | --- | --- | --- | --- |
 | 2026-11-11 | The Mailgun key, inbox address and signing secret are stored as plain Cloud Run environment variables (`SECRETS_MODE=plaintext`), not in Secret Manager. Anyone who can view the Cloud Run service in `bluecore-qa` (Viewer, Editor, Owner, Cloud Run Viewer) can read them, and every revision keeps a copy. | Accepted: the service is reachable only by the team, and the Secret Manager setup needs an IAM grant that isn't available yet. | Aditya Anmol | A `bluecore-qa` admin can grant the `proofly-proxy` service account access to the 3 secrets; then redeploy without `SECRETS_MODE` and replace the key. |
 | 2026-11-12 | Proofly ticks InsiderOne's "Authorized to send to the added email addresses" box and clicks Save and Send automatically (finding H1 reverted). | Accepted: sending test proofs to the Mailgun inbox is the team's legitimate use of that dialog. Guard: Proofly is for previewing, not emailing people, so before sending it removes every recipient except this run's Mailgun address and sends only when that address is the sole recipient (checked again right before clicking Send). If it can't get there, it stops and leaves the send to the user. Recipients are found by InsiderOne's chip test ids, verified live on 2026-11-12. Saved recipients are not lost: Proofly copies InsiderOne's remembered list (`localStorage["rememberEmailsList"]`) and the addresses it removes, and writes them back after the send (addresses typed that session only if "Remember Email Addresses" was ticked). They reappear on the next page load. Retired Mailgun addresses are dropped. If InsiderOne rejects the scripted tick, it falls back to a manual click. | Aditya Anmol | InsiderOne objects to automating the consent box, or the dialog changes. |
+| 2026-11-21 | Each proxy serves `proofly.user.js` live from its git branch (`main` for prod, `pre-prod` for pre-prod) instead of only the copy baked into the image (reverses the v1.1.0 "no live pull" control). Whoever can push to those branches changes the script running in every user's InsiderOne session within about a minute, without a deploy. | Accepted: single maintainer, nobody else can push. Guards: a fetched file is served only if it is recognisably the Proofly userscript; the proxy falls back to the last good copy; every script change is logged (`script_updated`, version and hash); the token is read-only and scoped to one repo. | Aditya Anmol | Anyone else gets push access, or Proofly is rolled out beyond the team: protect `main` and `pre-prod` (PR + review) or return to deploy-only releases. |
 
 ## Reporting
 Report suspected abuse or leaks to Bluecore security and to the service owner listed in CODEOWNERS.

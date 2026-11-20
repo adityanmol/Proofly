@@ -308,12 +308,25 @@ function api(req, res, next) {
 }
 
 
-// The userscript is served ONLY from the reviewed copy baked into this image. There is
-// no live pull from GitHub: a release requires a reviewed merge AND a redeploy.
-// The script in the repo points at the production proxy. Each service serves it pointed at
-// its OWN public URL; the pre-prod channel also gets its own name/namespace (so Tampermonkey
-// treats it as a separate script) and a "(pre-prod)" label.
+// Userscript distribution: each proxy serves proofly.user.js from ITS git branch.
+//   prod    -> branch "main"     (service mailgun-inspect-proxy)
+//   preprod -> branch "pre-prod" (service mailgun-inspect-proxy-preprod)
+// A push to the branch is a release: the proxy fetches the file from the private repo
+// with a read-only GitHub token (Cloud Run setting GITHUB_TOKEN), caches it for
+// SCRIPT_CACHE_SEC seconds and serves it pointed at its own URL. If GitHub is unreachable,
+// the token is missing, or the file does not look like the Proofly userscript, the proxy
+// serves the last good copy, else the copy baked into the image. Server code (this file)
+// still changes only with a redeploy. Accepted risk: whoever can push to main / pre-prod
+// changes the script for every user (single maintainer; see docs/SECURITY.md).
 const CHANNEL = /^pre-?prod$/i.test(env("PROOFLY_CHANNEL", "prod")) ? "preprod" : "prod";
+const GH = {
+  token: env("GITHUB_TOKEN", ""),
+  repo: env("GITHUB_REPO", "adityanmol/Proofly"),
+  ref: env("GITHUB_REF", CHANNEL === "preprod" ? "pre-prod" : "main"),
+  path: env("GITHUB_SCRIPT_PATH", "proofly.user.js"),
+  api: env("GITHUB_API", "https://api.github.com").replace(/\/+$/, ""),
+  ttl: intEnv("SCRIPT_CACHE_SEC", 60),
+};
 const BAKED_ORIGIN = "https://mailgun-inspect-proxy-624938529985.us-central1.run.app";
 function channelize(src) {
   let out = src;
@@ -328,21 +341,67 @@ function channelize(src) {
   }
   return out;
 }
-let SCRIPT = null;
-try { SCRIPT = channelize(fs.readFileSync(path.join(__dirname, "proofly.user.js"), "utf8")); } catch (e) { SCRIPT = null; }
-const SCRIPT_META = SCRIPT ? ((SCRIPT.match(/\/\/ ==UserScript==[\s\S]*?\/\/ ==\/UserScript==/) || [SCRIPT])[0]) : null;
-const SCRIPT_SHA = SCRIPT ? sha256(SCRIPT) : "";
-app.get(["/proofly.user.js", "/proofly.meta.js"], (req, res) => {
-  if (!SCRIPT) return res.status(404).end("not found");
+// A fetched file is served only if it is recognisably the Proofly userscript.
+function looksLikeProofly(src) {
+  return typeof src === "string" && src.length < 2000000 &&
+    /\/\/ ==UserScript==[\s\S]*?\/\/ @name\s+Proofly\s*$[\s\S]*?\/\/ ==\/UserScript==/m.test(src) &&
+    /^\/\/ @version\s+\S+/m.test(src);
+}
+function makeScript(raw, source) {
+  const body = channelize(raw);
+  return {
+    body, source, sha: sha256(body),
+    meta: (body.match(/\/\/ ==UserScript==[\s\S]*?\/\/ ==\/UserScript==/) || [body])[0],
+    version: ((raw.match(/^\/\/ @version\s+(\S+)/m) || [])[1]) || "",
+  };
+}
+let BAKED = null;
+try { BAKED = makeScript(fs.readFileSync(path.join(__dirname, "proofly.user.js"), "utf8"), "image"); } catch (e) { BAKED = null; }
+let current = null, fetchedAt = 0, lastError = "", inflight = null;
+async function pullFromGit() {
+  const url = `${GH.api}/repos/${GH.repo}/contents/${GH.path.split("/").map(encodeURIComponent).join("/")}?ref=${encodeURIComponent(GH.ref)}`;
+  const r = await fetch(url, {
+    headers: { Authorization: "Bearer " + GH.token, Accept: "application/vnd.github.raw+json", "User-Agent": "proofly-proxy", "X-GitHub-Api-Version": "2022-11-28" },
+    redirect: "error", signal: AbortSignal.timeout(8000),
+  });
+  if (!r.ok) throw new Error("github_http_" + r.status);
+  const raw = await r.text();
+  if (!looksLikeProofly(raw)) throw new Error("not_a_proofly_userscript");
+  return makeScript(raw, "github:" + GH.ref);
+}
+async function getScript() {
+  if (!GH.token) return BAKED;
+  if (current && Date.now() - fetchedAt < GH.ttl * 1000) return current;
+  if (!inflight) {
+    inflight = pullFromGit().then((s) => {
+      if (!current || current.sha !== s.sha) log("INFO", "script_updated", { source: s.source, version: s.version, sha256: s.sha });
+      current = s; lastError = "";
+    }).catch((e) => {
+      lastError = String(e && e.message || e).slice(0, 80);
+      log("WARNING", "script_pull_failed", { ref: GH.ref, error: lastError });
+    }).finally(() => { fetchedAt = Date.now(); inflight = null; });
+  }
+  await inflight;
+  return current || BAKED;
+}
+app.get(["/proofly.user.js", "/proofly.meta.js"], async (req, res) => {
+  const s = await getScript();
+  if (!s) return res.status(404).end("not found");
   res.type("application/javascript; charset=utf-8");
-  res.setHeader("Cache-Control", "public, max-age=300");
-  res.setHeader("X-Script-SHA256", SCRIPT_SHA);
-  res.send(req.path.endsWith(".meta.js") ? SCRIPT_META : SCRIPT);
+  res.setHeader("Cache-Control", "public, max-age=" + Math.min(GH.ttl, 300));
+  res.setHeader("X-Script-SHA256", s.sha);
+  res.setHeader("X-Script-Source", s.source);
+  res.send(req.path.endsWith(".meta.js") ? s.meta : s.body);
 });
 
 // Cloud Run reserves URL paths ending in "z" (its front end answers /healthz itself), so
 // the reachable health check is /health; /healthz is kept for local runs.
-app.get(["/health", "/healthz"], (req, res) => res.json({ ok: true, channel: CHANNEL, scriptSha256: SCRIPT_SHA.slice(0, 12) }));
+app.get(["/health", "/healthz"], async (req, res) => {
+  const s = await getScript();
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ ok: true, channel: CHANNEL, branch: GH.token ? GH.ref : null, scriptSource: s ? s.source : null,
+    scriptVersion: s ? s.version : null, scriptSha256: s ? s.sha.slice(0, 12) : "", gitError: lastError || undefined });
+});
 
 // 1) Register a run. Called by the userscript from inside InsiderOne BEFORE it sends.
 app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), async (req, res) => {
@@ -705,6 +764,6 @@ app.use((err, req, res, next) => { log("ERROR", "unhandled", { msg: String(err &
 
 if (require.main === module) {
   const PORT = intEnv("PORT", 8080);
-  app.listen(PORT, () => log("INFO", "listening", { port: PORT, channel: CHANNEL, mailgunBase: CFG.base, scriptSha256: SCRIPT_SHA }));
+  app.listen(PORT, () => log("INFO", "listening", { port: PORT, channel: CHANNEL, mailgunBase: CFG.base, branch: GH.token ? GH.ref : null, imageScriptSha256: BAKED ? BAKED.sha : "" }));
 }
 module.exports = { app, _internals: { fragments, hasTags, subjectMatches, literalChars, verify, mint, imgHostAllowed, conflicts, locks } };
