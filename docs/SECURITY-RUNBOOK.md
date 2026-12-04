@@ -27,9 +27,13 @@ Three branches, two live environments. Git decides what users run: each proxy se
 | `pre-prod` | testing before release | `mailgun-inspect-proxy-preprod` | "Proofly (pre-prod)", amber button with PRE badge |
 | `main` | production | `mailgun-inspect-proxy` | "Proofly", blue button |
 
-Install / update URLs (Cloud Run hashed URLs; the "<service>-624938529985.us-central1.run.app" form stopped being reachable for users on 2026-12-04, so the services now use these, set through `PUBLIC_BASE_URL`):
-- Prod: `https://mailgun-inspect-proxy-edljlv445q-uc.a.run.app/proofly.user.js`
-- Pre-prod: `https://mailgun-inspect-proxy-preprod-edljlv445q-uc.a.run.app/proofly.user.js`
+Install / update (v1.7.0+): users install from the BlueOne GitHub Pages site, https://triggermail.github.io/BlueOne/Proofly/installation/ (`proofly.user.js` for prod, `proofly-preprod.user.js` for pre-prod). A workflow in TriggerMail/BlueOne builds those files from this repo's `main` / `pre-prod` branches every 15 minutes and points each at its proxy's **main and backup addresses** (BlueOne `Proofly/installation/channels.json`). If the main address can't be reached, the script retries on the backup. To move a proxy, change `channels.json` and push: installed copies update themselves. The proxies still serve `/proofly.user.js` directly (old installs), but new installs should use the Pages site.
+
+Proxy addresses (Cloud Run hashed URLs, set through `PUBLIC_BASE_URL`; the "<service>-624938529985.us-central1.run.app" form stopped being reachable for users on 2026-12-04 and is kept only as the backup address):
+- Prod: `https://mailgun-inspect-proxy-edljlv445q-uc.a.run.app`
+- Pre-prod: `https://mailgun-inspect-proxy-preprod-edljlv445q-uc.a.run.app`
+
+**Monitoring.** `scripts/create-uptime-alerts.sh` (run once in Cloud Shell) creates Cloud Monitoring uptime checks every 5 minutes on both proxies' `/health` and on the install site, alerting by email (and Slack, if a Slack channel is passed). A failed install-site build makes the BlueOne Pages workflow fail, which GitHub emails about.
 
 **Where credentials live.** Only in each service's Cloud Run settings, set by `setup.sh` (never in the repo):
 

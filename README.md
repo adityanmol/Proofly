@@ -19,15 +19,14 @@ API key, the Mailgun inbox address and every other secret stay on a small Cloud 
 
 ## Install (team members)
 
-Open this link in a browser with Tampermonkey installed, and click **Install**:
+Open the install page in a browser with Tampermonkey installed and click **Install Proofly**:
 
 ```
-https://mailgun-inspect-proxy-edljlv445q-uc.a.run.app/proofly.user.js
+https://triggermail.github.io/BlueOne/Proofly/installation/
 ```
 
 That's it. Tampermonkey auto-updates from the same URL whenever a new version ships.
-Then open any InsiderOne email (editor or launch screen) and click **Test across email
-clients**.
+Then open an InsiderOne email's design screen and click **Preview with Proofly**.
 
 ## How it works
 
@@ -45,8 +44,8 @@ InsiderOne panel  shows the proofs from short-lived signed image links
 | Branch | Environment | Install URL |
 | --- | --- | --- |
 | `staging` | development only | none |
-| `pre-prod` | Proofly (pre-prod), amber PRE button | `https://mailgun-inspect-proxy-preprod-edljlv445q-uc.a.run.app/proofly.user.js` |
-| `main` | Proofly (prod), blue button | `https://mailgun-inspect-proxy-edljlv445q-uc.a.run.app/proofly.user.js` |
+| `pre-prod` | Proofly (pre-prod), amber PRE button | `https://triggermail.github.io/BlueOne/Proofly/installation/proofly-preprod.user.js` |
+| `main` | Proofly (prod), blue button | `https://triggermail.github.io/BlueOne/Proofly/installation/proofly.user.js` |
 
 Each Cloud Run proxy serves `proofly.user.js` straight from its branch (cached 60 s), so a push is a release for the userscript: bump `@version`, push, and Tampermonkey picks it up on its next update check. Flow: `staging` -> `pre-prod` (test) -> `main`.
 
