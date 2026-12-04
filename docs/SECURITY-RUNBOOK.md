@@ -27,9 +27,9 @@ Three branches, two live environments. Git decides what users run: each proxy se
 | `pre-prod` | testing before release | `mailgun-inspect-proxy-preprod` | "Proofly (pre-prod)", amber button with PRE badge |
 | `main` | production | `mailgun-inspect-proxy` | "Proofly", blue button |
 
-Install / update URLs:
-- Prod: `https://mailgun-inspect-proxy-624938529985.us-central1.run.app/proofly.user.js`
-- Pre-prod: `https://mailgun-inspect-proxy-preprod-624938529985.us-central1.run.app/proofly.user.js`
+Install / update URLs (Cloud Run hashed URLs; the "<service>-624938529985.us-central1.run.app" form stopped being reachable for users on 2026-12-04, so the services now use these, set through `PUBLIC_BASE_URL`):
+- Prod: `https://mailgun-inspect-proxy-edljlv445q-uc.a.run.app/proofly.user.js`
+- Pre-prod: `https://mailgun-inspect-proxy-preprod-edljlv445q-uc.a.run.app/proofly.user.js`
 
 **Where credentials live.** Only in each service's Cloud Run settings, set by `setup.sh` (never in the repo):
 

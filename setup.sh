@@ -90,8 +90,20 @@ if [ -n "$GITHUB_TOKEN" ]; then
   else echo "ERROR: the GitHub token cannot read proofly.user.js on $GITHUB_REPO@$GITHUB_REF (HTTP $GH_CODE)."; exit 1; fi
 fi
 
+# The service's public URL. Use Cloud Run's hashed URL (https://<service>-<hash>-uc.a.run.app):
+# the newer "<service>-<project number>.<region>.run.app" form stopped being reachable for
+# users on 2026-12-04, while the hashed one kept working. A brand-new service has no URL
+# yet, so it gets a placeholder and is corrected right after the deploy.
+svc_url () { printf '%s' "$1" | python3 -c 'import json,sys
+try:
+  d=json.load(sys.stdin); urls=json.loads(d["metadata"].get("annotations",{}).get("run.googleapis.com/urls","[]") or "[]")
+  urls+= [d.get("status",{}).get("url","")]
+  print(next((u for u in urls if u.endswith(".a.run.app")), ""), end="")
+except Exception: pass'; }
 PROJ_NUM="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
-PUBLIC_BASE_URL="https://${SERVICE}-${PROJ_NUM}.${REGION}.run.app"
+PUBLIC_BASE_URL="$(svc_url "$CUR_JSON")"
+[ -n "$PUBLIC_BASE_URL" ] || PUBLIC_BASE_URL="https://${SERVICE}-${PROJ_NUM}.${REGION}.run.app"
+echo "Public URL  : $PUBLIC_BASE_URL"
 PLAIN="MAILGUN_BASE=${BASE}|PUBLIC_BASE_URL=${PUBLIC_BASE_URL}|ALLOWED_ORIGINS=https://*.inone.useinsider.com|PROOFLY_CHANNEL=${PROOFLY_CHANNEL}|GITHUB_REPO=${GITHUB_REPO}|GITHUB_REF=${GITHUB_REF}"
 COMMON=(--source . --region "$REGION" --allow-unauthenticated --ingress all
         --cpu 1 --memory 256Mi --min-instances 0 --max-instances 1 --concurrency 80 --timeout 60)
@@ -120,9 +132,13 @@ else
 fi
 unset MAILGUN_API_KEY MAILGUN_INBOX SIGNING_SECRET GITHUB_TOKEN
 
-URL="$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')"
+URL="$(svc_url "$(gcloud run services describe "$SERVICE" --region "$REGION" --format=json)")"
+URL="${URL:-$PUBLIC_BASE_URL}"
+if [ "$URL" != "$PUBLIC_BASE_URL" ]; then
+  echo "Pointing the service at its own URL ($URL)..."
+  gcloud run services update "$SERVICE" --region "$REGION" --update-env-vars "PUBLIC_BASE_URL=$URL" --quiet >/dev/null
+fi
 echo
 echo "Service URL : $URL"
 echo "Health      : $(curl -s "$URL/health" || echo unreachable)"
 echo "Install URL : $URL/proofly.user.js"
-[ "$URL" = "$PUBLIC_BASE_URL" ] || echo "NOTE: service URL differs from $PUBLIC_BASE_URL; set PUBLIC_BASE_URL=$URL with gcloud run services update."

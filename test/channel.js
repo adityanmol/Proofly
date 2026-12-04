@@ -25,4 +25,8 @@ t("pre-prod script runs as channel preprod", pre.sc.indexOf('var CHANNEL = "prep
   t("prod button: blue, no badge", p.bg === "#0a2ecc" && p.badge === "");
   t("pre-prod button: amber with a superscript PRE badge", q.bg === "#b54708" && /^<sup[^>]*>PRE<\/sup>$/.test(q.badge)); }
 t("pre-prod script still parses", (() => { try { new Function(pre.sc.replace(/^\(function \(\) \{/m, "(function () {")); return true; } catch (e) { return false; } })());
+{ const H = "https://mailgun-inspect-proxy-edljlv445q-uc.a.run.app", HP = "https://mailgun-inspect-proxy-preprod-edljlv445q-uc.a.run.app";
+  const a = serve("prod", H), b = serve("preprod", HP);
+  t("prod on its hashed a.run.app URL: script talks to and updates from that URL only", a.sc.indexOf(PROD) < 0 && a.sc.indexOf(PROD.replace("https://", "")) < 0 && /@connect\s+mailgun-inspect-proxy-edljlv445q-uc\.a\.run\.app$/m.test(a.sc) && /@updateURL\s+https:\/\/mailgun-inspect-proxy-edljlv445q-uc\.a\.run\.app\/proofly\.user\.js$/m.test(a.sc) && a.sc.indexOf('PROXY_URL: "' + H + '"') >= 0);
+  t("pre-prod on its hashed URL: same, with its own URL", b.sc.indexOf(PROD) < 0 && /@connect\s+mailgun-inspect-proxy-preprod-edljlv445q-uc\.a\.run\.app$/m.test(b.sc) && b.sc.indexOf('PROXY_URL: "' + HP + '"') >= 0); }
 console.log(fail ? fail + " channel checks FAILED" : "ALL CHANNEL CHECKS PASSED"); process.exit(fail ? 1 : 0);
