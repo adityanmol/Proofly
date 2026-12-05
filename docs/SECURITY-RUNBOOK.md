@@ -49,6 +49,13 @@ The two services never share a value: running `setup.sh` for one channel cannot 
 
 **How the script is served.** On a request for `proofly.user.js` the proxy fetches the file from its branch through the GitHub API with `GITHUB_TOKEN`, keeps it for 60 s (`SCRIPT_CACHE_SEC`), and serves it pointed at its own URL (pre-prod also gets its own name and namespace). A file that does not look like the Proofly userscript is refused. If GitHub fails, the proxy keeps serving the last good copy, or the copy baked into the image. `/health` shows `branch`, `scriptSource` (`github:main`, `github:pre-prod` or `image`), `scriptVersion`, and `gitError` if the last fetch failed.
 
+### When an uptime alert fires
+1. Open the failing address's `/health` in a browser, plus the other address of the same proxy (prod: `mailgun-inspect-proxy-edljlv445q-uc.a.run.app` and `mailgun-inspect-proxy-624938529985.us-central1.run.app`; pre-prod: same names with `-preprod`).
+2. **Only one address fails** (as on 2026-12-04): users are fine, the script and proof images switch to the other address by themselves. If it stays down for days, make the working address the main one in BlueOne `tools/proofly/installation/channels.json`, set the service's `PUBLIC_BASE_URL` to it (`gcloud run services update <service> --region us-central1 --update-env-vars PUBLIC_BASE_URL=<url>`), push BlueOne and run the Pages workflow. Installed copies update themselves.
+3. **Both addresses fail**: the service itself is down. Cloud Run > the service: look at Revisions (latest one failed?) and Logs. A bad deploy: send 100% of traffic to the previous revision. Missing settings or key: re-run `setup.sh` for that channel.
+4. **Install site fails**: check github.com/TriggerMail/BlueOne Actions > Pages and githubstatus.com. Installed copies keep working; only new installs and updates wait.
+5. Mailgun errors (proofs never arrive, `upstream_error` in logs): check the Mailgun key and the Inspect plan (Mailgun dashboard), not the proxy.
+
 ### Releasing a userscript change (no deploy)
 1. Work on `staging`. Run `npm test`.
 2. Bump `@version` in `proofly.user.js` (Tampermonkey only updates to a higher version). Merge `staging` into `pre-prod` and push.

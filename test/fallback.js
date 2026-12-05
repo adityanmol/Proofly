@@ -32,6 +32,9 @@ let fail = 0; const t = (n, c) => { console.log((c ? "ok  " : "FAIL") + "  " + n
   { const m = load({ PROXY_URL: P, PROXY_FALLBACK_URL: B }, () => ok);
     t("signed images accepted from either address", m.safeImgUrl(P + "/img?t=1&s=x") && m.safeImgUrl(B + "/img?t=1&s=x"));
     t("images from any other host, or other paths, are refused", !m.safeImgUrl("https://evil.example/img?t=1") && !m.safeImgUrl(P + "/api/img?x") && !m.safeImgUrl(P + "/img?x\"onerror=1")); }
+  { const m = load({ PROXY_URL: P, PROXY_FALLBACK_URL: B }, (u) => u.startsWith(P) ? "down" : ok);
+    await m.gmXhr(P + "/api/tests/abc/clients", "tok");
+    t("after switching to the backup, signed images load from the backup too", m.safeImgUrl(P + "/img?test=a&sig=x") === B + "/img?test=a&sig=x" && m.safeImgUrl(B + "/img?test=a&sig=x") === B + "/img?test=a&sig=x"); }
   t("copy in the repo has no backup or update URL baked in", /PROXY_FALLBACK_URL: "",/.test(src) && /UPDATE_URL: "",/.test(src));
   console.log(fail ? fail + " FALLBACK CHECKS FAILED" : "ALL FALLBACK CHECKS PASSED"); process.exit(fail ? 1 : 0);
 })();
