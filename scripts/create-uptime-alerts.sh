@@ -17,7 +17,7 @@ EMAIL="${ALERT_EMAIL:-aditya.anmol@bluecore.com}"
 PROD_HOST="${PROD_HOST:-mailgun-inspect-proxy-edljlv445q-uc.a.run.app}"
 PRE_HOST="${PRE_HOST:-mailgun-inspect-proxy-preprod-edljlv445q-uc.a.run.app}"
 PAGES_HOST="${PAGES_HOST:-triggermail.github.io}"
-PAGES_PATH="${PAGES_PATH:-/BlueOne/Proofly/installation/proofly.meta.js}"
+PAGES_PATH="${PAGES_PATH:-/BlueOne/tools/proofly/installation/proofly.meta.js}"
 echo "Project: $PROJECT_ID   Alerts to: $EMAIL ${SLACK_CHANNEL:+and Slack}"
 gcloud services enable monitoring.googleapis.com >/dev/null 2>&1 || true
 

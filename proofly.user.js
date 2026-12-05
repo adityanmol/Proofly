@@ -44,7 +44,7 @@
     // The Proofly proxy (Cloud Run). Not a secret; all authorisation is per run.
     PROXY_URL: "https://mailgun-inspect-proxy-624938529985.us-central1.run.app",
     // Second address of the SAME proxy, used when the first can't be reached. Filled in by
-    // the install build (BlueOne/Proofly/installation); empty in the copy the proxy serves.
+    // the install build (BlueOne/tools/proofly/installation); empty in the copy the proxy serves.
     PROXY_FALLBACK_URL: "",
     // Where this copy installs and updates from. Filled in by the install build (the
     // GitHub Pages install site); empty means "the proxy itself".
