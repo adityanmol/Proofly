@@ -1,0 +1,460 @@
+{
+  "_about": "Email clients Proofly asks Mailgun to render. 'core' runs for every test; 'extended' only when a user asks for more clients. The proxy only ever sends ids from this file. Ids come from Mailgun's GET /v1/preview/tests/clients (assets/email_client.txt, 2026-12-06).",
+  "core": [
+    {
+      "id": "iphone17_26",
+      "name": "iPhone 17 (iOS 26)",
+      "why": "Apple Mail iPhone: baseline mobile WebKit"
+    },
+    {
+      "id": "iphone17_26_dm",
+      "name": "iPhone 17 (iOS 26 (Dark Mode))",
+      "why": "Apple Mail iPhone dark: respects the email's own dark styles"
+    },
+    {
+      "id": "applemail16",
+      "name": "Apple Mail 16 (macOS  13)",
+      "why": "Apple Mail Mac: desktop width"
+    },
+    {
+      "id": "android16_gmailapp_pixel10_lm",
+      "name": "Gmail App Pixel 10 (Android 16)",
+      "why": "Gmail app Android: Gmail's app engine"
+    },
+    {
+      "id": "android16_gmailapp_pixel10_dm",
+      "name": "Gmail App Pixel 10 (Android 16 (Dark Mode))",
+      "why": "Gmail app Android dark: full colour inversion"
+    },
+    {
+      "id": "iphone16gmail_26_dm",
+      "name": "Gmail App iPhone 16 (iOS 26 (Dark Mode))",
+      "why": "Gmail app iPhone dark: partial colour inversion"
+    },
+    {
+      "id": "gmailcom-lm_chrcurrent_win10",
+      "name": "Gmail.com (Windows 10)",
+      "why": "Gmail.com: webmail, rewrites the code"
+    },
+    {
+      "id": "outlook16_win10",
+      "name": "Outlook 2016 (Windows 10)",
+      "why": "Outlook classic (Word engine), 96 dpi"
+    },
+    {
+      "id": "outlook16_win10_125",
+      "name": "Outlook 2016 (120 dpi) (Windows 10)",
+      "why": "Outlook classic (Word engine), 120 dpi / 125% scaling"
+    },
+    {
+      "id": "olk_win_lm_dt",
+      "name": "Outlook For Windows (Windows 11)",
+      "why": "New Outlook for Windows (same engine as Outlook.com)"
+    },
+    {
+      "id": "olk_win_dm_dt",
+      "name": "Outlook For Windows (Windows 11 (Dark Mode))",
+      "why": "New Outlook dark: Outlook's own dark mode"
+    },
+    {
+      "id": "android17_outlookapp_pixel11_lm",
+      "name": "Outlook App Pixel 11 (Android 17)",
+      "why": "Outlook app: mobile Outlook engine"
+    },
+    {
+      "id": "yahoocom-lm_chrcurrent_win10",
+      "name": "Yahoo.com (Windows 10)",
+      "why": "Yahoo Mail (same engine as AOL)"
+    }
+  ],
+  "extended": [
+    {
+      "id": "android12_gmailapp_pixel6_dm",
+      "name": "Gmail App Pixel 6 (Android 12 (Dark Mode))"
+    },
+    {
+      "id": "android12_gmailapp_pixel6_lm",
+      "name": "Gmail App Pixel 6 (Android 12)"
+    },
+    {
+      "id": "android13_gmailapp_pixel7_dm",
+      "name": "Gmail App Pixel 7 (Android 13 (Dark Mode))"
+    },
+    {
+      "id": "android13_gmailapp_pixel7_lm",
+      "name": "Gmail App Pixel 7 (Android 13)"
+    },
+    {
+      "id": "android14_gmailapp_pixel8_dm",
+      "name": "Gmail App Pixel 8 (Android 14 (Dark Mode))"
+    },
+    {
+      "id": "android14_gmailapp_pixel8_lm",
+      "name": "Gmail App Pixel 8 (Android 14)"
+    },
+    {
+      "id": "android15_gmailapp_pixel9_dm",
+      "name": "Gmail App Pixel 9 (Android 15 (Dark Mode))"
+    },
+    {
+      "id": "android15_gmailapp_pixel9_lm",
+      "name": "Gmail App Pixel 9 (Android 15)"
+    },
+    {
+      "id": "android17_outlookapp_pixel11_dm",
+      "name": "Outlook App Pixel 11 (Android 17 (Dark Mode))"
+    },
+    {
+      "id": "aolcom-dm_chrcurrent_win10",
+      "name": "AOL.com (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "aolcom-dm_edgecurrent_win10",
+      "name": "AOL.com (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "aolcom-dm_ffcurrent_win10",
+      "name": "AOL.com (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "aolcom-lm_chrcurrent_win10",
+      "name": "AOL.com (Windows 10)"
+    },
+    {
+      "id": "aolcom-lm_edgecurrent_win10",
+      "name": "AOL.com (Windows 10)"
+    },
+    {
+      "id": "aolcom-lm_ffcurrent_win10",
+      "name": "AOL.com (Windows 10)"
+    },
+    {
+      "id": "applemail16_dm",
+      "name": "Apple Mail 16 (macOS 13 (Dark Mode))"
+    },
+    {
+      "id": "freefr-dm_chrcurrent_win10",
+      "name": "Free.fr (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "freefr-dm_edgecurrent_win10",
+      "name": "Free.fr (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "freefr-dm_ffcurrent_win10",
+      "name": "Free.fr (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "freefr-lm_chrcurrent_win10",
+      "name": "Free.fr (Windows 10)"
+    },
+    {
+      "id": "freefr-lm_edgecurrent_win10",
+      "name": "Free.fr (Windows 10)"
+    },
+    {
+      "id": "freefr-lm_ffcurrent_win10",
+      "name": "Free.fr (Windows 10)"
+    },
+    {
+      "id": "gmailcom-dm_chrcurrent_win10",
+      "name": "Gmail.com (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "gmailcom-dm_edgecurrent_win10",
+      "name": "Gmail.com (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "gmailcom-dm_ffcurrent_win10",
+      "name": "Gmail.com (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "gmailcom-lm_edgecurrent_win10",
+      "name": "Gmail.com (Windows 10)"
+    },
+    {
+      "id": "gmailcom-lm_ffcurrent_win10",
+      "name": "Gmail.com (Windows 10)"
+    },
+    {
+      "id": "gmxnet-lm_chrcurrent_win10",
+      "name": "GMX (Windows 10)"
+    },
+    {
+      "id": "gmxnet-lm_edgecurrent_win10",
+      "name": "GMX (Windows 10)"
+    },
+    {
+      "id": "gmxnet-lm_ffcurrent_win10",
+      "name": "GMX (Windows 10)"
+    },
+    {
+      "id": "iphone13ol_15",
+      "name": "Outlook App iPhone 13 (iOS 15)"
+    },
+    {
+      "id": "iphone13ol_15_dm",
+      "name": "Outlook App iPhone 13 (iOS 15 (Dark Mode))"
+    },
+    {
+      "id": "iphone14_16",
+      "name": "iPhone 14 (iOS 16)"
+    },
+    {
+      "id": "iphone14_16_dm",
+      "name": "iPhone 14 (iOS 16 (Dark Mode))"
+    },
+    {
+      "id": "iphone14pro_16",
+      "name": "iPhone 14 Pro (iOS 16)"
+    },
+    {
+      "id": "iphone14pro_16_dm",
+      "name": "iPhone 14 Pro (iOS 16 (Dark Mode))"
+    },
+    {
+      "id": "iphone14promax_16",
+      "name": "iPhone 14 Pro Max (iOS 16)"
+    },
+    {
+      "id": "iphone14promax_16_dm",
+      "name": "iPhone 14 Pro Max (iOS 16 (Dark Mode))"
+    },
+    {
+      "id": "iphone15_17",
+      "name": "iPhone 15 (iOS 17)"
+    },
+    {
+      "id": "iphone15_17_dm",
+      "name": "iPhone 15 (iOS 17 (Dark Mode))"
+    },
+    {
+      "id": "iphone15plus_17",
+      "name": "iPhone 15 Plus (iOS 17)"
+    },
+    {
+      "id": "iphone15plus_17_dm",
+      "name": "iPhone 15 Plus (iOS 17 (Dark Mode))"
+    },
+    {
+      "id": "iphone15pro_17",
+      "name": "iPhone 15 Pro (iOS 17)"
+    },
+    {
+      "id": "iphone15pro_17_dm",
+      "name": "iPhone 15 Pro (iOS 17 (Dark Mode))"
+    },
+    {
+      "id": "iphone15promax_17",
+      "name": "iPhone 15 Pro Max (iOS 17)"
+    },
+    {
+      "id": "iphone15promax_17_dm",
+      "name": "iPhone 15 Pro Max (iOS 17 (Dark Mode))"
+    },
+    {
+      "id": "iphone16_18",
+      "name": "iPhone 16 (iOS 18)"
+    },
+    {
+      "id": "iphone16_18_dm",
+      "name": "iPhone 16 (iOS  18 (Dark Mode))"
+    },
+    {
+      "id": "iphone16gmail_26",
+      "name": "Gmail App iPhone 16 (iOS 26)"
+    },
+    {
+      "id": "iphone16pro_18",
+      "name": "iPhone 16 Pro (iOS 18)"
+    },
+    {
+      "id": "iphone16pro_18_dm",
+      "name": "iPhone 16 Pro (iOS 18 (Dark Mode))"
+    },
+    {
+      "id": "iphone16promax_18",
+      "name": "iPhone 16 Pro Max (iOS 18)"
+    },
+    {
+      "id": "iphone16promax_18_dm",
+      "name": "iPhone 16 Pro Max (iOS 18 (Dark Mode))"
+    },
+    {
+      "id": "iphone17pro_26",
+      "name": "iPhone 17 Pro (iOS 26)"
+    },
+    {
+      "id": "iphone17pro_26_dm",
+      "name": "iPhone 17 Pro (iOS 26 (Dark Mode))"
+    },
+    {
+      "id": "iphone17promax_26",
+      "name": "iPhone 17 Pro Max (iOS 26)"
+    },
+    {
+      "id": "iphone17promax_26_dm",
+      "name": "iPhone 17 Pro Max (iOS 26 (Dark Mode))"
+    },
+    {
+      "id": "iphone18pro_27",
+      "name": "iPhone 18 Pro (iOS 27)"
+    },
+    {
+      "id": "iphone18pro_27_dm",
+      "name": "iPhone 18 Pro (iOS 27 (Dark Mode))"
+    },
+    {
+      "id": "liberoit-lm_chrcurrent_win10",
+      "name": "Libero (Windows 10)"
+    },
+    {
+      "id": "liberoit-lm_edgecurrent_win10",
+      "name": "Libero (Windows 10)"
+    },
+    {
+      "id": "liberoit-lm_ffcurrent_win10",
+      "name": "Libero (Windows 10)"
+    },
+    {
+      "id": "m365_mac13_dm_dt",
+      "name": "Outlook Microsoft 365 (macOS 13 (Dark Mode))"
+    },
+    {
+      "id": "m365_mac13_lm_dt",
+      "name": "Outlook Microsoft 365 (macOS 13)"
+    },
+    {
+      "id": "m365_w11_dm_dt",
+      "name": "Outlook Microsoft 365 (Windows 11 (Dark Mode))"
+    },
+    {
+      "id": "m365_w11_lm_dt",
+      "name": "Outlook Microsoft 365 (Windows 11)"
+    },
+    {
+      "id": "m365com-dm_chrcurrent_win10",
+      "name": "Microsoft365.com (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "m365com-dm_edgecurrent_win10",
+      "name": "Microsoft365.com (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "m365com-dm_ffcurrent_win10",
+      "name": "Microsoft365.com (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "m365com-lm_chrcurrent_win10",
+      "name": "Microsoft365.com (Windows 10)"
+    },
+    {
+      "id": "m365com-lm_edgecurrent_win10",
+      "name": "Microsoft365.com (Windows 10)"
+    },
+    {
+      "id": "m365com-lm_ffcurrent_win10",
+      "name": "Microsoft365.com (Windows 10)"
+    },
+    {
+      "id": "o365_w10_dm_dt",
+      "name": "Outlook Office 365 (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "o365_w10_lm_dt",
+      "name": "Outlook Office 365 (Windows 10)"
+    },
+    {
+      "id": "outlook19",
+      "name": "Outlook 2019 (Windows 10)"
+    },
+    {
+      "id": "outlook19_125",
+      "name": "Outlook 2019 (120 dpi) (Windows 10)"
+    },
+    {
+      "id": "outlook2021_win11_dm_dt",
+      "name": "Outlook 2021 (Windows 11 (Dark Mode))"
+    },
+    {
+      "id": "outlook2021_win11_lm_dt",
+      "name": "Outlook 2021 (Windows 11)"
+    },
+    {
+      "id": "outlook2024_win_dm_dt",
+      "name": "Outlook 2024 (Windows 11 (Dark Mode))"
+    },
+    {
+      "id": "outlook2024_win_lm_dt",
+      "name": "Outlook 2024 (Windows 11 LM)"
+    },
+    {
+      "id": "outlookcom-dm_chrcurrent_win10",
+      "name": "Outlook.com (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "outlookcom-dm_edgecurrent_win10",
+      "name": "Outlook.com (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "outlookcom-dm_ffcurrent_win10",
+      "name": "Outlook.com (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "outlookcom-lm_chrcurrent_win10",
+      "name": "Outlook.com (Windows 10)"
+    },
+    {
+      "id": "outlookcom-lm_edgecurrent_win10",
+      "name": "Outlook.com (Windows 10)"
+    },
+    {
+      "id": "outlookcom-lm_ffcurrent_win10",
+      "name": "Outlook.com (Windows 10)"
+    },
+    {
+      "id": "tonlinede-lm_chrcurrent_win10",
+      "name": "T-Online (Windows 10)"
+    },
+    {
+      "id": "tonlinede-lm_edgecurrent_win10",
+      "name": "T-Online (Windows 10)"
+    },
+    {
+      "id": "tonlinede-lm_ffcurrent_win10",
+      "name": "T-Online (Windows 10)"
+    },
+    {
+      "id": "webde-lm_chrcurrent_win10",
+      "name": "Web.de (Windows 10)"
+    },
+    {
+      "id": "webde-lm_edgecurrent_win10",
+      "name": "Web.de (Windows 10)"
+    },
+    {
+      "id": "webde-lm_ffcurrent_win10",
+      "name": "Web.de (Windows 10)"
+    },
+    {
+      "id": "yahoocom-dm_chrcurrent_win10",
+      "name": "Yahoo.com (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "yahoocom-dm_edgecurrent_win10",
+      "name": "Yahoo.com (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "yahoocom-dm_ffcurrent_win10",
+      "name": "Yahoo.com (Windows 10 (Dark Mode))"
+    },
+    {
+      "id": "yahoocom-lm_edgecurrent_win10",
+      "name": "Yahoo.com (Windows 10)"
+    },
+    {
+      "id": "yahoocom-lm_ffcurrent_win10",
+      "name": "Yahoo.com (Windows 10)"
+    }
+  ]
+}
