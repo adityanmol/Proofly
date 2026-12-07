@@ -17,13 +17,13 @@
       "why": "Apple Mail Mac: desktop width"
     },
     {
-      "id": "android16_gmailapp_pixel10_lm",
-      "name": "Gmail App Pixel 10 (Android 16)",
-      "why": "Gmail app Android"
+      "id": "android14_gmailapp_pixel8_lm",
+      "name": "Gmail App Pixel 8 (Android 14)",
+      "why": "Gmail app Android (Pixel 8, Android 14: mid-range of the Pixel 6 to 10 devices)"
     },
     {
-      "id": "android16_gmailapp_pixel10_dm",
-      "name": "Gmail App Pixel 10 (Android 16 (Dark Mode))",
+      "id": "android14_gmailapp_pixel8_dm",
+      "name": "Gmail App Pixel 8 (Android 14 (Dark Mode))",
       "why": "Gmail app Android dark: full colour inversion"
     },
     {
@@ -170,20 +170,20 @@
       "name": "Gmail App Pixel 7 (Android 13)"
     },
     {
-      "id": "android14_gmailapp_pixel8_dm",
-      "name": "Gmail App Pixel 8 (Android 14 (Dark Mode))"
-    },
-    {
-      "id": "android14_gmailapp_pixel8_lm",
-      "name": "Gmail App Pixel 8 (Android 14)"
-    },
-    {
       "id": "android15_gmailapp_pixel9_dm",
       "name": "Gmail App Pixel 9 (Android 15 (Dark Mode))"
     },
     {
       "id": "android15_gmailapp_pixel9_lm",
       "name": "Gmail App Pixel 9 (Android 15)"
+    },
+    {
+      "id": "android16_gmailapp_pixel10_dm",
+      "name": "Gmail App Pixel 10 (Android 16 (Dark Mode))"
+    },
+    {
+      "id": "android16_gmailapp_pixel10_lm",
+      "name": "Gmail App Pixel 10 (Android 16)"
     },
     {
       "id": "android17_outlookapp_pixel11_dm",
