@@ -1404,23 +1404,77 @@
     }
     return poll();
   }
+  // The campaign's audience, read straight from InsiderOne (no need to open the Recipients
+  // step): dynamic segments and email-address rules from /newsletter/{id}/saved-segments,
+  // static segments from /newsletter/{id}/get-recipients. Excluded segments are ignored.
+  // Returns candidates in order of preference: dynamic, static, email addresses.
+  var segNames = {};
+  function segmentName(type, id) {
+    var k = type + ":" + id;
+    if (segNames[k]) return Promise.resolve(segNames[k]);
+    return segmentList(type).then(function (list) {
+      list.forEach(function (s) { segNames[type + ":" + s.id] = s.name; });
+      return segNames[k] || "";
+    }, function () { return ""; });
+  }
+  function audienceFromIO(cid) {
+    var saved = ioApi("/newsletter/" + encodeURIComponent(cid) + "/saved-segments").then(function (r) { return r.status === 200 ? r.json : null; }, function () { return null; });
+    var recips = ioApi("/newsletter/" + encodeURIComponent(cid) + "/get-recipients").then(function (r) { return r.status === 200 ? r.json : null; }, function () { return null; });
+    return Promise.all([saved, recips]).then(function (res) {
+      var dyn = [], stat = [], emails = [];
+      var mg = res[0] && res[0].customFilters && res[0].customFilters.mainGroup;
+      ((mg && mg.filter_groups) || []).forEach(function (g) {
+        ((g && g.attr_filters) || []).forEach(function (f) {
+          if (!f) return;
+          if (f.alias === "expression-dynamic-segments" && f.segment_id != null) {
+            var a0 = (f.attrs || [])[0];
+            if (a0 && a0.type === "function" && a0.name !== "eq") return;   // "not in segment"
+            if (dyn.indexOf(String(f.segment_id)) < 0) dyn.push(String(f.segment_id));
+            return;
+          }
+          (f.attrs || []).forEach(function (a) {
+            if (!a || a.key !== "em" || !/^(eq|cnt|in)$/i.test(String(a.operator || ""))) return;
+            (a.values || []).forEach(function (v) { v = String(v || "").trim().toLowerCase(); if (EMAIL_RE.test(v) && emails.indexOf(v) < 0) emails.push(v); });
+          });
+        });
+      });
+      ((res[1] && res[1].staticSegments) || []).forEach(function (id) { id = String(id && id.id != null ? id.id : id); if (id && stat.indexOf(id) < 0) stat.push(id); });
+      var out = [];
+      dyn.forEach(function (id) { out.push({ type: "dynamic", id: id }); });
+      stat.forEach(function (id) { out.push({ type: "static", id: id }); });
+      if (emails.length) out.push({ type: "emails", emails: emails, name: "the campaign's email list" });
+      return out;
+    });
+  }
   // Who to render as: a random customer of the campaign's audience, else the test profile.
-  function pickProfile(cid) {
-    var test = { kind: "test", user: { identifierType: "em", identifierValue: TEST_PROFILE_EMAIL }, label: "Test profile", note: "" };
-    var aud = campaignAudience(cid);
-    if (!aud) return Promise.resolve(Object.assign(test, { note: "no audience found: open the campaign's Recipients step once so Proofly can read it" }));
+  // Proofly finds the audience by itself; the user never has to open anything.
+  function testProfile() { return { kind: "test", user: { identifierType: "em", identifierValue: TEST_PROFILE_EMAIL }, label: "Test profile", note: "" }; }
+  function customerFrom(aud) {
     if (aud.type === "emails") {
-      var emails = readJSON(W.sessionStorage, AUD_EMAILS_KEY(cid)) || [];
-      if (!emails.length) return Promise.resolve(Object.assign(test, { note: "open the Recipients step once in this tab to use its email addresses" }));
-      var e = emails[Math.floor(Math.random() * emails.length)];
-      return Promise.resolve({ kind: "customer", user: { identifierType: "em", identifierValue: e }, label: maskEmail(e), note: aud.name });
+      var list = aud.emails || readJSON(W.sessionStorage, AUD_EMAILS_KEY(S.ctx && S.ctx.campaignId)) || [];
+      if (!list.length) return Promise.resolve(null);
+      var e = list[Math.floor(Math.random() * list.length)];
+      return Promise.resolve({ kind: "customer", user: { identifierType: "em", identifierValue: e }, label: maskEmail(e), note: aud.name || "" });
     }
-    return segmentContacts(aud).then(function (contacts) {
-      var usable = contacts.filter(function (c) { return c.insider_id && /@/.test(c.email || ""); });
-      if (!usable.length) return Object.assign(test, { note: "no customer with an email address in " + aud.name });
+    var nameP = aud.name ? Promise.resolve(aud.name) : segmentName(aud.type, aud.id);
+    return Promise.all([segmentContacts(aud), nameP]).then(function (r) {
+      var usable = r[0].filter(function (c) { return c.insider_id && /@/.test(c.email || ""); });
+      if (!usable.length) return null;
       var c = usable[Math.floor(Math.random() * usable.length)];
-      return { kind: "customer", user: { identifierType: "insider_id", identifierValue: c.insider_id }, label: maskEmail(c.email), note: aud.name };
-    }, function (err) { return Object.assign(test, { note: "couldn't load " + aud.name + " (" + (err && err.message || err) + ")" }); });
+      return { kind: "customer", user: { identifierType: "insider_id", identifierValue: c.insider_id }, label: maskEmail(c.email), note: r[1] || "" };
+    }, function () { return null; });
+  }
+  function pickProfile(cid) {
+    return audienceFromIO(cid).catch(function () { return []; }).then(function (cands) {
+      var local = campaignAudience(cid);               // earlier capture / ProofSet choice, if any
+      if (local && !cands.length) cands = [local];
+      var i = 0;
+      function next() {
+        if (i >= cands.length) return testProfile();
+        return customerFrom(cands[i++]).then(function (p) { return p || next(); });
+      }
+      return next();
+    });
   }
   function renderInIO(tpl, profile) {
     return ioApi("/newsletter/dynamic-content-preview/get-preview-content", {
@@ -1443,7 +1497,7 @@
   }
   function showProfile(p) {
     var el = $("profOut"); if (!el) return;
-    el.textContent = !p ? "" : p.kind === "customer" ? "Customer " + p.label + (p.note ? " from " + p.note : "") : "Test profile" + (p.note ? " (" + p.note + ")" : "");
+    el.textContent = !p ? "" : p.kind === "customer" ? "Customer " + p.label + (p.note ? " from " + p.note : "") : "Test profile";
     el.title = el.textContent;
     var row = $("profRow"); if (row) row.hidden = !p;
   }
@@ -1461,7 +1515,7 @@
       return renderInIO(tpl, p).catch(function (e) {
         if (p.kind !== "customer") throw e;
         // That customer couldn't be rendered: fall back to the test profile.
-        profile = { kind: "test", user: { identifierType: "em", identifierValue: TEST_PROFILE_EMAIL }, label: "Test profile", note: "customer render failed: " + (e && e.message || e) };
+        profile = testProfile();
         showProfile(profile);
         return renderInIO(tpl, profile);
       });

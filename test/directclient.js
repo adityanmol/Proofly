@@ -21,24 +21,39 @@ let fail = 0; const t = (n, c) => { console.log((c ? "ok  " : "FAIL") + "  " + n
     t("preheader is added (hidden) right after <body> when the render left it out", /<body><div style="display:none[^"]*">Save 15% today<\/div><p>Hi/.test(h));
     t("preheader is not duplicated when already in the HTML", m.withPreheader("<body>Save 15% today</body>", "Save 15% today") === "<body>Save 15% today</body>");
     const p = await m.pickProfile("51");
-    t("no audience known: renders as the test profile and says why", p.kind === "test" && p.user.identifierValue === "test@useinsider.com" && /Recipients/.test(p.note)); }
-  { let asked = null;
-    const m = load((url, o) => { asked = { url, body: JSON.parse(o.body) }; return json(200, { data: { contacts: [{ insider_id: "", email: "a@x.com" }, { insider_id: "ID9", email: "jane.doe@shop.com" }] }, meta: { status: "done" } }); });
-    m.W.localStorage.setItem("proofly:campaign-audience:acme:51", JSON.stringify({ type: "dynamic", id: 76, name: "VIP buyers" }));
+    t("no audience anywhere: the test profile, with no confusing note", p.kind === "test" && p.user.identifierValue === "test@useinsider.com" && p.note === "");
+    t("the profile line just says Test profile", src.indexOf('"Test profile" + (p.note') < 0); }
+  // Router mock: InsiderOne endpoints by URL.
+  const router = (routes, log) => (url, o) => { if (log) log.push({ url, body: o && o.body ? JSON.parse(o.body) : null }); for (const k of Object.keys(routes)) if (url.indexOf(k) === 0) return json(200, routes[k]); return json(404, {}); };
+  const SAVED_DYN = { savedSegments: [], customFilters: { mainGroup: { filter_groups: [{ attr_filters: [
+    { alias: "expression-dynamic-segments", segment_id: 15, attrs: [{ type: "function", name: "eq", args: [] }] },
+    { alias: "expression-dynamic-segments", segment_id: 99, attrs: [{ type: "function", name: "neq", args: [] }] } ] }] } } };
+  const NO_RECIPS = { lists: [], excludedLists: [], staticSegments: [], excludedStaticSegments: [] };
+  const CONTACTS = { data: { contacts: [{ insider_id: "", email: "a@x.com" }, { insider_id: "ID9", email: "jane.doe@shop.com" }] }, meta: { status: "done" } };
+  { const log = [];
+    const m = load(router({ "/newsletter/51/saved-segments": SAVED_DYN, "/newsletter/51/get-recipients": NO_RECIPS, "/contact/proxy/dynamic-segment/records": CONTACTS,
+      "/segmentation/saved-segments/dynamic-segment": { data: [{ id: 15, name: "[Aditya_Part1] Partner_Site_Segemnt" }] } }, log));
     const p = await m.pickProfile("51");
-    t("dynamic segment: a random customer with an email, by Profile ID", p.kind === "customer" && p.user.identifierType === "insider_id" && p.user.identifierValue === "ID9");
-    t("only a masked email is shown, plus the segment name", p.label === "j***@shop.com" && p.note === "VIP buyers" && JSON.stringify(p).indexOf("jane.doe") < 0);
-    t("segment users come from InsiderOne's own records request", asked.url === "/contact/proxy/dynamic-segment/records" && asked.body.id === 76); }
-  { const m = load(() => json(200, { data: { contacts: [{ insider_id: "ID1", email: "" }] }, meta: { status: "done" } }));
-    m.W.localStorage.setItem("proofset:campaign-audience:acme:51", JSON.stringify({ type: "static", id: 2, name: "Seed list" }));
+    t("finds the campaign's dynamic segment from InsiderOne by itself (no Recipients visit)", p.kind === "customer" && p.user.identifierType === "insider_id" && p.user.identifierValue === "ID9");
+    t("only a masked email is shown, plus the segment's real name", p.label === "j***@shop.com" && p.note === "[Aditya_Part1] Partner_Site_Segemnt" && JSON.stringify(p).indexOf("jane.doe") < 0);
+    const rec = log.filter((x) => x.url === "/contact/proxy/dynamic-segment/records")[0];
+    t("segment users come from InsiderOne's own records request, for the INCLUDED segment only", rec && rec.body.id === 15 && !log.some((x) => x.body && x.body.id === 99)); }
+  { const log = [];
+    const m = load(router({ "/newsletter/51/saved-segments": { savedSegments: [], customFilters: { mainGroup: { filter_groups: [{ attr_filters: [] }] } } },
+      "/newsletter/51/get-recipients": { lists: [], staticSegments: [8], excludedStaticSegments: [2] }, "/contact/proxy/static-segment/8/records": { data: { contacts: [{ insider_id: "S1", email: "sam@shop.com" }] }, meta: { status: "done" } },
+      "/segmentation/saved-segments/static-segment": { data: [{ value: 8, text: "Seed list" }] } }, log));
     const p = await m.pickProfile("51");
-    t("uses the audience ProofSet saved when Proofly has none", m.campaignAudience("51").name === "Seed list");
-    t("segment without email addresses: falls back to the test profile", p.kind === "test" && /no customer with an email/.test(p.note)); }
-  { const m = load(() => json(500, {}));
-    m.W.localStorage.setItem("proofly:campaign-audience:acme:51", JSON.stringify({ type: "emails", name: "Email Address rule" }));
-    m.W.sessionStorage.setItem("proofly:audience-emails:acme:51", JSON.stringify(["qa@acme.com"]));
+    t("static segment from the campaign's recipients", p.kind === "customer" && p.user.identifierValue === "S1" && p.note === "Seed list" && !log.some((x) => /static-segment\/2\//.test(x.url))); }
+  { const m = load(router({ "/newsletter/51/saved-segments": { customFilters: { mainGroup: { filter_groups: [{ attr_filters: [{ alias: "attributes", attrs: [{ key: "em", operator: "cnt", values: ["QA@Acme.com"] }] }] }] } } }, "/newsletter/51/get-recipients": NO_RECIPS }));
     const p = await m.pickProfile("51");
     t("Email Address rule: renders as one of the listed addresses", p.kind === "customer" && p.user.identifierType === "em" && p.user.identifierValue === "qa@acme.com"); }
+  { const m = load(router({ "/newsletter/51/saved-segments": SAVED_DYN, "/newsletter/51/get-recipients": NO_RECIPS, "/contact/proxy/dynamic-segment/records": { data: { contacts: [{ insider_id: "ID1", email: "" }] }, meta: { status: "done" } } }));
+    const p = await m.pickProfile("51");
+    t("segment without email addresses: quietly falls back to the test profile", p.kind === "test" && p.note === ""); }
+  { const m = load(router({ "/contact/proxy/static-segment/2/records": { data: { contacts: [{ insider_id: "P1", email: "pat@shop.com" }] }, meta: { status: "done" } } }));
+    m.W.localStorage.setItem("proofset:campaign-audience:acme:51", JSON.stringify({ type: "static", id: 2, name: "Seed list" }));
+    const p = await m.pickProfile("51");
+    t("if InsiderOne returns no audience, a ProofSet choice is still used", p.kind === "customer" && p.user.identifierValue === "P1"); }
   { let sent = null;
     const m = load((url, o) => { sent = { url, body: JSON.parse(o.body), h: o.headers }; return json(200, { html: Buffer.from("<html><body>Hi Jane</body></html>").toString("base64"), subject: Buffer.from("Jane, 15% off").toString("base64"), preHeader: Buffer.from("Today only").toString("base64") }); });
     const tpl = { html: "<html><body>Hi {{name}}</body></html>", subject: "{{name}}, 15% off", preHeader: "Today only", isLiquid: true, plainText: "", recUrls: {} };
