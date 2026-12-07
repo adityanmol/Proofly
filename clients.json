@@ -17,6 +17,11 @@
       "why": "Apple Mail Mac: desktop width"
     },
     {
+      "id": "applemail16_dm",
+      "name": "Apple Mail 16 (macOS 13 (Dark Mode))",
+      "why": "Dark mode of the same client"
+    },
+    {
       "id": "android14_gmailapp_pixel8_lm",
       "name": "Gmail App Pixel 8 (Android 14)",
       "why": "Gmail app Android (Pixel 8, Android 14: mid-range of the Pixel 6 to 10 devices)"
@@ -25,6 +30,11 @@
       "id": "android14_gmailapp_pixel8_dm",
       "name": "Gmail App Pixel 8 (Android 14 (Dark Mode))",
       "why": "Gmail app Android dark: full colour inversion"
+    },
+    {
+      "id": "iphone16gmail_26",
+      "name": "Gmail App iPhone 16 (iOS 26)",
+      "why": "Light mode of the same client"
     },
     {
       "id": "iphone16gmail_26_dm",
@@ -37,9 +47,19 @@
       "why": "Gmail.com in Chrome"
     },
     {
+      "id": "gmailcom-dm_chrcurrent_win10",
+      "name": "Gmail.com (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
+    },
+    {
       "id": "gmailcom-lm_edgecurrent_win10",
       "name": "Gmail.com (Windows 10)",
       "why": "Gmail.com in Edge"
+    },
+    {
+      "id": "gmailcom-dm_edgecurrent_win10",
+      "name": "Gmail.com (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
     },
     {
       "id": "gmailcom-lm_ffcurrent_win10",
@@ -47,9 +67,19 @@
       "why": "Gmail.com in Firefox"
     },
     {
+      "id": "gmailcom-dm_ffcurrent_win10",
+      "name": "Gmail.com (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
+    },
+    {
       "id": "yahoocom-lm_chrcurrent_win10",
       "name": "Yahoo.com (Windows 10)",
       "why": "Yahoo Mail in Chrome"
+    },
+    {
+      "id": "yahoocom-dm_chrcurrent_win10",
+      "name": "Yahoo.com (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
     },
     {
       "id": "yahoocom-lm_edgecurrent_win10",
@@ -57,9 +87,19 @@
       "why": "Yahoo Mail in Edge"
     },
     {
+      "id": "yahoocom-dm_edgecurrent_win10",
+      "name": "Yahoo.com (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
+    },
+    {
       "id": "yahoocom-lm_ffcurrent_win10",
       "name": "Yahoo.com (Windows 10)",
       "why": "Yahoo Mail in Firefox"
+    },
+    {
+      "id": "yahoocom-dm_ffcurrent_win10",
+      "name": "Yahoo.com (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
     },
     {
       "id": "outlookcom-lm_chrcurrent_win10",
@@ -67,9 +107,19 @@
       "why": "Outlook.com in Chrome"
     },
     {
+      "id": "outlookcom-dm_chrcurrent_win10",
+      "name": "Outlook.com (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
+    },
+    {
       "id": "outlookcom-lm_edgecurrent_win10",
       "name": "Outlook.com (Windows 10)",
       "why": "Outlook.com in Edge"
+    },
+    {
+      "id": "outlookcom-dm_edgecurrent_win10",
+      "name": "Outlook.com (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
     },
     {
       "id": "outlookcom-lm_ffcurrent_win10",
@@ -77,9 +127,19 @@
       "why": "Outlook.com in Firefox"
     },
     {
+      "id": "outlookcom-dm_ffcurrent_win10",
+      "name": "Outlook.com (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
+    },
+    {
       "id": "m365com-lm_chrcurrent_win10",
       "name": "Microsoft365.com (Windows 10)",
       "why": "Microsoft365.com in Chrome"
+    },
+    {
+      "id": "m365com-dm_chrcurrent_win10",
+      "name": "Microsoft365.com (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
     },
     {
       "id": "m365com-lm_edgecurrent_win10",
@@ -87,9 +147,19 @@
       "why": "Microsoft365.com in Edge"
     },
     {
+      "id": "m365com-dm_edgecurrent_win10",
+      "name": "Microsoft365.com (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
+    },
+    {
       "id": "m365com-lm_ffcurrent_win10",
       "name": "Microsoft365.com (Windows 10)",
       "why": "Microsoft365.com in Firefox"
+    },
+    {
+      "id": "m365com-dm_ffcurrent_win10",
+      "name": "Microsoft365.com (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
     },
     {
       "id": "outlook16_win10",
@@ -117,9 +187,19 @@
       "why": "Outlook 2021 classic, Windows 11"
     },
     {
+      "id": "outlook2021_win11_dm_dt",
+      "name": "Outlook 2021 (Windows 11 (Dark Mode))",
+      "why": "Dark mode of the same client"
+    },
+    {
       "id": "outlook2024_win_lm_dt",
       "name": "Outlook 2024 (Windows 11 LM)",
       "why": "Outlook 2024 classic, Windows 11"
+    },
+    {
+      "id": "outlook2024_win_dm_dt",
+      "name": "Outlook 2024 (Windows 11 (Dark Mode))",
+      "why": "Dark mode of the same client"
     },
     {
       "id": "o365_w10_lm_dt",
@@ -127,9 +207,19 @@
       "why": "Outlook Office 365 desktop, Windows 10"
     },
     {
+      "id": "o365_w10_dm_dt",
+      "name": "Outlook Office 365 (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
+    },
+    {
       "id": "m365_w11_lm_dt",
       "name": "Outlook Microsoft 365 (Windows 11)",
       "why": "Outlook Microsoft 365 desktop, Windows 11"
+    },
+    {
+      "id": "m365_w11_dm_dt",
+      "name": "Outlook Microsoft 365 (Windows 11 (Dark Mode))",
+      "why": "Dark mode of the same client"
     },
     {
       "id": "olk_win_lm_dt",
@@ -147,9 +237,19 @@
       "why": "Outlook app Android"
     },
     {
+      "id": "android17_outlookapp_pixel11_dm",
+      "name": "Outlook App Pixel 11 (Android 17 (Dark Mode))",
+      "why": "Dark mode of the same client"
+    },
+    {
       "id": "iphone13ol_15",
       "name": "Outlook App iPhone 13 (iOS 15)",
       "why": "Outlook app iPhone"
+    },
+    {
+      "id": "iphone13ol_15_dm",
+      "name": "Outlook App iPhone 13 (iOS 15 (Dark Mode))",
+      "why": "Dark mode of the same client"
     }
   ],
   "extended": [
@@ -186,10 +286,6 @@
       "name": "Gmail App Pixel 10 (Android 16)"
     },
     {
-      "id": "android17_outlookapp_pixel11_dm",
-      "name": "Outlook App Pixel 11 (Android 17 (Dark Mode))"
-    },
-    {
       "id": "aolcom-dm_chrcurrent_win10",
       "name": "AOL.com (Windows 10 (Dark Mode))"
     },
@@ -212,10 +308,6 @@
     {
       "id": "aolcom-lm_ffcurrent_win10",
       "name": "AOL.com (Windows 10)"
-    },
-    {
-      "id": "applemail16_dm",
-      "name": "Apple Mail 16 (macOS 13 (Dark Mode))"
     },
     {
       "id": "freefr-dm_chrcurrent_win10",
@@ -242,18 +334,6 @@
       "name": "Free.fr (Windows 10)"
     },
     {
-      "id": "gmailcom-dm_chrcurrent_win10",
-      "name": "Gmail.com (Windows 10 (Dark Mode))"
-    },
-    {
-      "id": "gmailcom-dm_edgecurrent_win10",
-      "name": "Gmail.com (Windows 10 (Dark Mode))"
-    },
-    {
-      "id": "gmailcom-dm_ffcurrent_win10",
-      "name": "Gmail.com (Windows 10 (Dark Mode))"
-    },
-    {
       "id": "gmxnet-lm_chrcurrent_win10",
       "name": "GMX (Windows 10)"
     },
@@ -264,10 +344,6 @@
     {
       "id": "gmxnet-lm_ffcurrent_win10",
       "name": "GMX (Windows 10)"
-    },
-    {
-      "id": "iphone13ol_15_dm",
-      "name": "Outlook App iPhone 13 (iOS 15 (Dark Mode))"
     },
     {
       "id": "iphone14_16",
@@ -334,10 +410,6 @@
       "name": "iPhone 16 (iOS  18 (Dark Mode))"
     },
     {
-      "id": "iphone16gmail_26",
-      "name": "Gmail App iPhone 16 (iOS 26)"
-    },
-    {
       "id": "iphone16pro_18",
       "name": "iPhone 16 Pro (iOS 18)"
     },
@@ -398,46 +470,6 @@
       "name": "Outlook Microsoft 365 (macOS 13)"
     },
     {
-      "id": "m365_w11_dm_dt",
-      "name": "Outlook Microsoft 365 (Windows 11 (Dark Mode))"
-    },
-    {
-      "id": "m365com-dm_chrcurrent_win10",
-      "name": "Microsoft365.com (Windows 10 (Dark Mode))"
-    },
-    {
-      "id": "m365com-dm_edgecurrent_win10",
-      "name": "Microsoft365.com (Windows 10 (Dark Mode))"
-    },
-    {
-      "id": "m365com-dm_ffcurrent_win10",
-      "name": "Microsoft365.com (Windows 10 (Dark Mode))"
-    },
-    {
-      "id": "o365_w10_dm_dt",
-      "name": "Outlook Office 365 (Windows 10 (Dark Mode))"
-    },
-    {
-      "id": "outlook2021_win11_dm_dt",
-      "name": "Outlook 2021 (Windows 11 (Dark Mode))"
-    },
-    {
-      "id": "outlook2024_win_dm_dt",
-      "name": "Outlook 2024 (Windows 11 (Dark Mode))"
-    },
-    {
-      "id": "outlookcom-dm_chrcurrent_win10",
-      "name": "Outlook.com (Windows 10 (Dark Mode))"
-    },
-    {
-      "id": "outlookcom-dm_edgecurrent_win10",
-      "name": "Outlook.com (Windows 10 (Dark Mode))"
-    },
-    {
-      "id": "outlookcom-dm_ffcurrent_win10",
-      "name": "Outlook.com (Windows 10 (Dark Mode))"
-    },
-    {
       "id": "tonlinede-lm_chrcurrent_win10",
       "name": "T-Online (Windows 10)"
     },
@@ -460,18 +492,6 @@
     {
       "id": "webde-lm_ffcurrent_win10",
       "name": "Web.de (Windows 10)"
-    },
-    {
-      "id": "yahoocom-dm_chrcurrent_win10",
-      "name": "Yahoo.com (Windows 10 (Dark Mode))"
-    },
-    {
-      "id": "yahoocom-dm_edgecurrent_win10",
-      "name": "Yahoo.com (Windows 10 (Dark Mode))"
-    },
-    {
-      "id": "yahoocom-dm_ffcurrent_win10",
-      "name": "Yahoo.com (Windows 10 (Dark Mode))"
     }
   ]
 }
