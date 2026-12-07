@@ -49,6 +49,6 @@ let fail = 0; const t = (n, c) => { console.log((c ? "ok  " : "FAIL") + "  " + n
   { const m = load(() => json(200, { type: "error", message: "User not found" }));
     let e = null; try { await m.renderInIO({ html: "<p>x</p>", subject: "s", preHeader: "", isLiquid: false, plainText: "", recUrls: {} }, { user: {} }); } catch (x) { e = x; }
     t("an InsiderOne render error is reported (the caller then uses the test profile)", e && /User not found/.test(e.message)); }
-  t("no subject tag code runs in the direct flow", src.slice(src.indexOf("  function runDirect("), src.indexOf("  function loadMoreClients(")).search(/injectMarker|openSendDialog|waitForAuthThenSend|registerRun/) < 0);
+  t("no subject tag code runs in the direct flow", src.slice(src.indexOf("  function runDirect("), src.indexOf("  /* ---------- email client picker")).search(/injectMarker|openSendDialog|waitForAuthThenSend|registerRun/) < 0);
   console.log(fail ? fail + " DIRECT-CLIENT CHECKS FAILED" : "ALL DIRECT-CLIENT CHECKS PASSED"); process.exit(fail ? 1 : 0);
 })();

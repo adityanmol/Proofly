@@ -473,12 +473,30 @@ app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), async (
 function loadClients() {
   try {
     const j = JSON.parse(fs.readFileSync(path.join(__dirname, "clients.json"), "utf8"));
-    const ids = (arr) => (Array.isArray(arr) ? arr : []).map((c) => String(c && c.id || "")).filter((c) => RE_CLIENT.test(c));
-    return { default: ids(j.default), more: ids(j.more) };
-  } catch (e) { return { default: [], more: [] }; }
+    const ok = (arr) => (Array.isArray(arr) ? arr : []).filter((c) => c && RE_CLIENT.test(String(c.id || "")));
+    const def = ok(j.default), more = ok(j.more);
+    // Picker catalogue: one entry per client (light + dark share a key), in file order.
+    const byKey = new Map();
+    def.map((c) => [c, true]).concat(more.map((c) => [c, false])).forEach(([c, rec]) => {
+      const key = String(c.key || c.id);
+      if (!byKey.has(key)) byKey.set(key, { key, label: String(c.label || c.name || c.id).slice(0, 80), group: String(c.group || "Other").slice(0, 40), recommended: rec, ids: [] });
+      byKey.get(key).ids.push(String(c.id));
+    });
+    return { default: def.map((c) => String(c.id)), more: more.map((c) => String(c.id)), catalog: [...byKey.values()] };
+  } catch (e) { return { default: [], more: [], catalog: [] }; }
 }
 const CLIENT_SETS = loadClients();
-const directTests = new Map(); // testId -> { rid, partner, moreTestId }
+const ALLOWED_CLIENTS_SET = new Set(CLIENT_SETS.default.concat(CLIENT_SETS.more));
+const MAX_ADDS_PER_PREVIEW = 10;
+// testId -> { rid, partner, root, rendered:Set (preview-wide, shared by its tests), adds }
+const directTests = new Map();
+// Only clients from clients.json, light and dark always together, never more than the list.
+function pickClients(arr) {
+  if (!Array.isArray(arr)) return null;
+  const want = new Set(arr.map(String).filter((c) => ALLOWED_CLIENTS_SET.has(c)));
+  for (const e of CLIENT_SETS.catalog) if (e.ids.some((i) => want.has(i))) e.ids.forEach((i) => want.add(i));
+  return CLIENT_SETS.default.concat(CLIENT_SETS.more).filter((c) => want.has(c));
+}
 function directInput(b) {
   const subject = typeof b.subject === "string" ? b.subject.replace(/[\r\n]+/g, " ").trim().slice(0, 998) : "";
   const html = typeof b.html === "string" ? b.html : "";
@@ -515,40 +533,53 @@ app.post("/api/previews", api, express.json({ limit: "3mb", strict: true }), asy
   if (!input) return res.status(400).json({ error: "bad_html", message: "The email's HTML is missing, too large, or not HTML." });
   if (!CLIENT_SETS.default.length) return res.status(503).json({ error: "no_clients", message: "The proxy has no email client list (clients.json)." });
   if (!creditGate(req, res)) return;
+  const clients = b.clients == null ? CLIENT_SETS.default : pickClients(b.clients);
+  if (!clients || !clients.length) return res.status(400).json({ error: "no_clients_selected", message: "Choose at least one email client." });
   const rid = b64u(crypto.randomBytes(18));
   try {
-    const testId = await createMailgunTest(input.subject, input.html, CLIENT_SETS.default);
+    const testId = await createMailgunTest(input.subject, input.html, clients);
     claimsByTest.set(testId, rid); claimsByRun.set(rid, { testId, at: nowSec() });
-    directTests.set(testId, { rid, partner, moreTestId: "" });
+    directTests.set(testId, { rid, partner, root: testId, rendered: new Set(clients), adds: 0, moreTestId: "" });
     if (directTests.size > 5000) directTests.delete(directTests.keys().next().value);
-    log("INFO", "preview_created", { rid, testId, ip: req.ip, partner, campaignId, variation, clients: CLIENT_SETS.default.length, bytes: Buffer.byteLength(input.html, "utf8"), subjectHash: sha256(input.subject).slice(0, 16), profile: b.profile === "customer" ? "customer" : "test" });
-    res.json({ testId, testToken: mint("test", { rid, tid: testId, partner, exp: nowSec() + CFG.testTtl }), clients: CLIENT_SETS.default.length, moreClients: CLIENT_SETS.more.length });
+    log("INFO", "preview_created", { rid, testId, ip: req.ip, partner, campaignId, variation, clients: clients.length, custom: b.clients != null, bytes: Buffer.byteLength(input.html, "utf8"), subjectHash: sha256(input.subject).slice(0, 16), profile: b.profile === "customer" ? "customer" : "test" });
+    res.json({ testId, testToken: mint("test", { rid, tid: testId, partner, exp: nowSec() + CFG.testTtl }), clients: clients.length, rendered: clients, moreClients: CLIENT_SETS.more.length });
   } catch (e) {
     if (e.status === 401 || e.status === 403) { log("ERROR", "preview_create_forbidden", { status: e.status }); return res.status(502).json({ error: "create_not_allowed", message: "The Mailgun key isn't allowed to create previews." }); }
     upstreamError(res, e, { op: "create_preview", partner, campaignId });
   }
 });
 
-// "All clients": render the remaining clients for the SAME email as a second test.
-// Allowed once per preview; only the extra clients are charged.
-app.post("/api/tests/:id/more", api, express.json({ limit: "3mb", strict: true }), async (req, res) => {
+// Add clients to a preview: renders ONLY clients this preview doesn't have yet, for the SAME
+// email, as one more Mailgun test. Clients already rendered are never charged twice.
+async function addClients(req, res, wanted) {
   const tok = testAuth(req, res); if (!tok) return;
   const meta = directTests.get(req.params.id);
-  if (!meta || meta.rid !== tok.rid) return res.status(400).json({ error: "not_direct", message: "More clients are only available for direct previews." });
-  const mint2 = (tid) => ({ testId: tid, testToken: mint("test", { rid: tok.rid, tid, partner: tok.partner, exp: nowSec() + CFG.testTtl }), clients: CLIENT_SETS.more.length });
-  if (meta.moreTestId) return res.json(mint2(meta.moreTestId)); // already rendered: same test again, no new credits
-  if (!CLIENT_SETS.more.length) return res.status(404).json({ error: "no_more_clients" });
+  if (!meta || meta.rid !== tok.rid) return res.status(400).json({ error: "not_direct", message: "Adding clients only works for direct previews." });
+  const root = directTests.get(meta.root) || meta;
+  const pick = pickClients(wanted) || [];
+  const missing = pick.filter((c) => !root.rendered.has(c));
+  if (!missing.length) return res.json({ testId: null, clients: 0, rendered: [...root.rendered], message: "Those clients are already rendered for this email." });
+  if (root.adds >= MAX_ADDS_PER_PREVIEW) return res.status(429).json({ error: "too_many_adds", message: "This preview has been extended too many times. Click Refresh to start a new one." });
   const input = directInput(req.body || {});
   if (!input) return res.status(400).json({ error: "bad_html", message: "The email's HTML is missing, too large, or not HTML." });
   if (!creditGate(req, res)) return;
   try {
-    const testId = await createMailgunTest(input.subject, input.html, CLIENT_SETS.more);
-    claimsByTest.set(testId, tok.rid); claimsByRun.set(tok.rid + ":more", { testId, at: nowSec() });
-    meta.moreTestId = testId;
-    directTests.set(testId, { rid: tok.rid, partner: tok.partner, moreTestId: testId });
-    log("INFO", "preview_more_created", { rid: tok.rid, testId, parent: req.params.id, ip: req.ip, partner: tok.partner, clients: CLIENT_SETS.more.length });
-    res.json(mint2(testId));
-  } catch (e) { upstreamError(res, e, { op: "create_more", parent: req.params.id }); }
+    const testId = await createMailgunTest(input.subject, input.html, missing);
+    claimsByTest.set(testId, tok.rid); claimsByRun.set(tok.rid + ":" + testId, { testId, at: nowSec() });
+    missing.forEach((c) => root.rendered.add(c)); root.adds++;
+    directTests.set(testId, { rid: tok.rid, partner: tok.partner, root: meta.root, rendered: root.rendered, adds: 0 });
+    log("INFO", "preview_clients_added", { rid: tok.rid, testId, root: meta.root, ip: req.ip, partner: tok.partner, clients: missing.length });
+    res.json({ testId, testToken: mint("test", { rid: tok.rid, tid: testId, partner: tok.partner, exp: nowSec() + CFG.testTtl }), clients: missing.length, rendered: [...root.rendered] });
+  } catch (e) { upstreamError(res, e, { op: "add_clients", root: meta.root }); }
+}
+app.post("/api/tests/:id/add", api, express.json({ limit: "3mb", strict: true }), (req, res) => addClients(req, res, (req.body || {}).clients));
+// v1.8.0 scripts: "All clients" = add every client of the 'more' group.
+app.post("/api/tests/:id/more", api, express.json({ limit: "3mb", strict: true }), (req, res) => addClients(req, res, CLIENT_SETS.more));
+
+// The client list for Proofly's picker (names only; public, nothing secret).
+app.get("/api/clients", api, (req, res) => {
+  res.setHeader("Cache-Control", "public, max-age=300");
+  res.json({ clients: CLIENT_SETS.catalog });
 });
 
 // 2) Claim this run's test. Returns {pending:true} until it arrives.

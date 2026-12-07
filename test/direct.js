@@ -19,7 +19,7 @@ const mg = http.createServer((req, res) => {
 }).listen(0, () => {
   Object.assign(process.env, { MAILGUN_API_KEY: "k", SIGNING_SECRET: "s".repeat(40), MAILGUN_INBOX: "qa-x@previews.mailgun.net",
     PUBLIC_BASE_URL: "http://localhost:1", MAILGUN_BASE: "http://127.0.0.1:" + mg.address().port, ALLOW_TEST_MAILGUN_BASE: "1",
-    RUNS_PER_HOUR: "6", RATE_LIMIT_PER_MIN: "5000", MAX_TESTS_PER_DAY: "5", MAX_HTML_BYTES: "200000" });
+    RUNS_PER_HOUR: "12", RATE_LIMIT_PER_MIN: "5000", MAX_TESTS_PER_DAY: "9", MAX_HTML_BYTES: "200000" });
   const { app } = require(path.resolve(process.argv[2] || "./server.js"));
   const cl = JSON.parse(fs.readFileSync(path.join(path.dirname(path.resolve(process.argv[2] || "./server.js")), "clients.json"), "utf8"));
   const srv = app.listen(0, async () => {
@@ -44,10 +44,22 @@ const mg = http.createServer((req, res) => {
     const m1 = await call("/api/tests/" + a.b.testId + "/more", { subject: good.subject, html }, a.b.testToken);
     t("'All clients' renders only the 16 extra clients as a second test", m1.s === 200 && CREATED.length === 2 && JSON.stringify(CREATED[1].clients) === JSON.stringify(cl.more.map((c) => c.id)) && CREATED[1].clients.length === 16);
     const m2 = await call("/api/tests/" + a.b.testId + "/more", { subject: good.subject, html }, a.b.testToken);
-    t("asking again reuses that test (no new credits)", m2.s === 200 && m2.b.testId === m1.b.testId && CREATED.length === 2);
+    t("asking again renders nothing new (no new credits)", m2.s === 200 && m2.b.testId === null && CREATED.length === 2);
     const mr = await call("/api/tests/" + m1.b.testId + "/clients", null, m1.b.testToken, "GET");
     t("the extra test is readable with its own token", mr.s === 200 && mr.b.total === 16);
 
+    // v1.8.1: the user's own client selection
+    const pick = await call("/api/previews", Object.assign({}, good, { clients: ["iphone17_26", "outlook16_win10", "not_a_client", "../x"] }));
+    const sent = CREATED[CREATED.length - 1].clients;
+    t("a chosen client list is honoured, light+dark kept together, unknown ids dropped", pick.s === 200 && JSON.stringify(sent) === JSON.stringify(["iphone17_26", "iphone17_26_dm", "outlook16_win10"]));
+    const add1 = await call("/api/tests/" + pick.b.testId + "/add", { subject: good.subject, html, clients: ["iphone17_26", "olk_win_lm_dt"] }, pick.b.testToken);
+    t("adding clients renders ONLY the new ones (no client charged twice)", add1.s === 200 && JSON.stringify(CREATED[CREATED.length - 1].clients) === JSON.stringify(["olk_win_lm_dt", "olk_win_dm_dt"]));
+    const before = CREATED.length;
+    const add2 = await call("/api/tests/" + add1.b.testId + "/add", { subject: good.subject, html, clients: ["olk_win_dm_dt", "iphone17_26_dm"] }, add1.b.testToken);
+    t("adding clients that are already rendered creates no test", add2.s === 200 && add2.b.testId === null && CREATED.length === before);
+    t("an empty selection is refused", (await call("/api/previews", Object.assign({}, good, { clients: ["nope"] }))).s === 400);
+    const cat = await (await fetch(B + "/api/clients")).json();
+    t("/api/clients lists the 27 picker entries (18 recommended), each light+dark together", cat.clients.length === 27 && cat.clients.filter((c) => c.recommended).length === 18 && cat.clients.every((c) => c.ids.length >= 1 && c.ids.length <= 2));
     t("refuses non-HTML", (await call("/api/previews", Object.assign({}, good, { html: "just text" }))).s === 400);
     t("refuses HTML over MAX_HTML_BYTES", (await call("/api/previews", Object.assign({}, good, { html: "<html><body>" + "x".repeat(210000) + "</body></html>" }))).s === 400);
     t("refuses a bad partner or campaign id", (await call("/api/previews", Object.assign({}, good, { partner: "../x" }))).s === 400 && (await call("/api/previews", Object.assign({}, good, { campaignId: "1a" }))).s === 400);
@@ -56,7 +68,7 @@ const mg = http.createServer((req, res) => {
     t("a key without create rights gives a clear error", f.s === 502 && f.b.error === "create_not_allowed");
     CREATE_STATUS = 200;
     let capped = null; for (let i = 0; i < 6 && !capped; i++) { const r = await call("/api/previews", good); if (r.s === 429) capped = r.b; }
-    t("daily cap stops new previews (credits can't run away)", capped && (capped.error === "daily_cap" || capped.error === "rate_limited") && CREATED.length <= 5);
+    t("daily cap stops new previews (credits can't run away)", capped && (capped.error === "daily_cap" || capped.error === "rate_limited") && CREATED.length <= 9);
     const h = await (await fetch(B + "/health")).json();
     t("/health reports direct preview and the client counts", h.directPreview === true && h.clients.default === 34 && h.clients.more === 16);
     console.log(fail ? fail + " DIRECT-PREVIEW CHECKS FAILED" : "ALL DIRECT-PREVIEW CHECKS PASSED");
