@@ -1,7 +1,7 @@
 # Proofly proxy - Cloud Run image.
 # Pin the base image to a digest before production: replace the tag below with
 #   node:22.11.0-bookworm-slim@sha256:<digest>   (docker buildx imagetools inspect node:22.11.0-bookworm-slim)
-FROM node:22.11.0-bookworm-slim
+FROM node:26.14.0-bookworm-slim
 
 ENV NODE_ENV=production
 WORKDIR /app
