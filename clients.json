@@ -1,6 +1,6 @@
 {
-  "_about": "Email clients Proofly asks Mailgun to render. 'core' runs for every test; 'extended' only when a user asks for more clients. The proxy only ever sends ids from this file. Ids come from Mailgun's GET /v1/preview/tests/clients (assets/email_client.txt, 2026-12-06).",
-  "core": [
+  "_about": "Email clients Proofly asks Mailgun to render (final set of 50, light and dark paired). 'default' renders on every test; 'more' renders only when a user chooses 'All clients'. A client's light and dark versions are always in the same group. 'excluded' are offered by Mailgun but never used. The proxy only ever sends ids from 'default' and 'more'. Ids from Mailgun GET /v1/preview/tests/clients (assets/email_client.txt, 2026-12-06).",
+  "default": [
     {
       "id": "iphone17_26",
       "name": "iPhone 17 (iOS 26)",
@@ -82,23 +82,13 @@
       "why": "Dark mode of the same client"
     },
     {
-      "id": "yahoocom-lm_edgecurrent_win10",
-      "name": "Yahoo.com (Windows 10)",
-      "why": "Yahoo Mail in Edge"
+      "id": "outlookcom-lm_edgecurrent_win10",
+      "name": "Outlook.com (Windows 10)",
+      "why": "Outlook.com in Edge"
     },
     {
-      "id": "yahoocom-dm_edgecurrent_win10",
-      "name": "Yahoo.com (Windows 10 (Dark Mode))",
-      "why": "Dark mode of the same client"
-    },
-    {
-      "id": "yahoocom-lm_ffcurrent_win10",
-      "name": "Yahoo.com (Windows 10)",
-      "why": "Yahoo Mail in Firefox"
-    },
-    {
-      "id": "yahoocom-dm_ffcurrent_win10",
-      "name": "Yahoo.com (Windows 10 (Dark Mode))",
+      "id": "outlookcom-dm_edgecurrent_win10",
+      "name": "Outlook.com (Windows 10 (Dark Mode))",
       "why": "Dark mode of the same client"
     },
     {
@@ -112,52 +102,12 @@
       "why": "Dark mode of the same client"
     },
     {
-      "id": "outlookcom-lm_edgecurrent_win10",
-      "name": "Outlook.com (Windows 10)",
-      "why": "Outlook.com in Edge"
-    },
-    {
-      "id": "outlookcom-dm_edgecurrent_win10",
-      "name": "Outlook.com (Windows 10 (Dark Mode))",
-      "why": "Dark mode of the same client"
-    },
-    {
-      "id": "outlookcom-lm_ffcurrent_win10",
-      "name": "Outlook.com (Windows 10)",
-      "why": "Outlook.com in Firefox"
-    },
-    {
-      "id": "outlookcom-dm_ffcurrent_win10",
-      "name": "Outlook.com (Windows 10 (Dark Mode))",
-      "why": "Dark mode of the same client"
-    },
-    {
-      "id": "m365com-lm_chrcurrent_win10",
-      "name": "Microsoft365.com (Windows 10)",
-      "why": "Microsoft365.com in Chrome"
-    },
-    {
-      "id": "m365com-dm_chrcurrent_win10",
-      "name": "Microsoft365.com (Windows 10 (Dark Mode))",
-      "why": "Dark mode of the same client"
-    },
-    {
       "id": "m365com-lm_edgecurrent_win10",
       "name": "Microsoft365.com (Windows 10)",
       "why": "Microsoft365.com in Edge"
     },
     {
       "id": "m365com-dm_edgecurrent_win10",
-      "name": "Microsoft365.com (Windows 10 (Dark Mode))",
-      "why": "Dark mode of the same client"
-    },
-    {
-      "id": "m365com-lm_ffcurrent_win10",
-      "name": "Microsoft365.com (Windows 10)",
-      "why": "Microsoft365.com in Firefox"
-    },
-    {
-      "id": "m365com-dm_ffcurrent_win10",
       "name": "Microsoft365.com (Windows 10 (Dark Mode))",
       "why": "Dark mode of the same client"
     },
@@ -172,26 +122,6 @@
       "why": "Outlook 2016 (Word engine), 120 dpi / 125% scaling"
     },
     {
-      "id": "outlook19",
-      "name": "Outlook 2019 (Windows 10)",
-      "why": "Outlook 2019, 96 dpi"
-    },
-    {
-      "id": "outlook19_125",
-      "name": "Outlook 2019 (120 dpi) (Windows 10)",
-      "why": "Outlook 2019, 120 dpi / 125% scaling"
-    },
-    {
-      "id": "outlook2021_win11_lm_dt",
-      "name": "Outlook 2021 (Windows 11)",
-      "why": "Outlook 2021 classic, Windows 11"
-    },
-    {
-      "id": "outlook2021_win11_dm_dt",
-      "name": "Outlook 2021 (Windows 11 (Dark Mode))",
-      "why": "Dark mode of the same client"
-    },
-    {
       "id": "outlook2024_win_lm_dt",
       "name": "Outlook 2024 (Windows 11 LM)",
       "why": "Outlook 2024 classic, Windows 11"
@@ -199,16 +129,6 @@
     {
       "id": "outlook2024_win_dm_dt",
       "name": "Outlook 2024 (Windows 11 (Dark Mode))",
-      "why": "Dark mode of the same client"
-    },
-    {
-      "id": "o365_w10_lm_dt",
-      "name": "Outlook Office 365 (Windows 10)",
-      "why": "Outlook Office 365 desktop, Windows 10"
-    },
-    {
-      "id": "o365_w10_dm_dt",
-      "name": "Outlook Office 365 (Windows 10 (Dark Mode))",
       "why": "Dark mode of the same client"
     },
     {
@@ -232,16 +152,6 @@
       "why": "New Outlook dark: Outlook's own dark mode"
     },
     {
-      "id": "android17_outlookapp_pixel11_lm",
-      "name": "Outlook App Pixel 11 (Android 17)",
-      "why": "Outlook app Android"
-    },
-    {
-      "id": "android17_outlookapp_pixel11_dm",
-      "name": "Outlook App Pixel 11 (Android 17 (Dark Mode))",
-      "why": "Dark mode of the same client"
-    },
-    {
       "id": "iphone13ol_15",
       "name": "Outlook App iPhone 13 (iOS 15)",
       "why": "Outlook app iPhone"
@@ -250,9 +160,101 @@
       "id": "iphone13ol_15_dm",
       "name": "Outlook App iPhone 13 (iOS 15 (Dark Mode))",
       "why": "Dark mode of the same client"
+    },
+    {
+      "id": "android17_outlookapp_pixel11_lm",
+      "name": "Outlook App Pixel 11 (Android 17)",
+      "why": "Outlook app Android"
+    },
+    {
+      "id": "android17_outlookapp_pixel11_dm",
+      "name": "Outlook App Pixel 11 (Android 17 (Dark Mode))",
+      "why": "Dark mode of the same client"
     }
   ],
-  "extended": [
+  "more": [
+    {
+      "id": "yahoocom-lm_edgecurrent_win10",
+      "name": "Yahoo.com (Windows 10)",
+      "why": "Yahoo Mail in Edge"
+    },
+    {
+      "id": "yahoocom-dm_edgecurrent_win10",
+      "name": "Yahoo.com (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
+    },
+    {
+      "id": "yahoocom-lm_ffcurrent_win10",
+      "name": "Yahoo.com (Windows 10)",
+      "why": "Yahoo Mail in Firefox"
+    },
+    {
+      "id": "yahoocom-dm_ffcurrent_win10",
+      "name": "Yahoo.com (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
+    },
+    {
+      "id": "outlookcom-lm_ffcurrent_win10",
+      "name": "Outlook.com (Windows 10)",
+      "why": "Outlook.com in Firefox"
+    },
+    {
+      "id": "outlookcom-dm_ffcurrent_win10",
+      "name": "Outlook.com (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
+    },
+    {
+      "id": "m365com-lm_chrcurrent_win10",
+      "name": "Microsoft365.com (Windows 10)",
+      "why": "Microsoft365.com in Chrome"
+    },
+    {
+      "id": "m365com-dm_chrcurrent_win10",
+      "name": "Microsoft365.com (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
+    },
+    {
+      "id": "m365com-lm_ffcurrent_win10",
+      "name": "Microsoft365.com (Windows 10)",
+      "why": "Microsoft365.com in Firefox"
+    },
+    {
+      "id": "m365com-dm_ffcurrent_win10",
+      "name": "Microsoft365.com (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
+    },
+    {
+      "id": "outlook19",
+      "name": "Outlook 2019 (Windows 10)",
+      "why": "Outlook 2019, 96 dpi"
+    },
+    {
+      "id": "outlook19_125",
+      "name": "Outlook 2019 (120 dpi) (Windows 10)",
+      "why": "Outlook 2019, 120 dpi / 125% scaling"
+    },
+    {
+      "id": "outlook2021_win11_lm_dt",
+      "name": "Outlook 2021 (Windows 11)",
+      "why": "Outlook 2021 classic, Windows 11"
+    },
+    {
+      "id": "outlook2021_win11_dm_dt",
+      "name": "Outlook 2021 (Windows 11 (Dark Mode))",
+      "why": "Dark mode of the same client"
+    },
+    {
+      "id": "o365_w10_lm_dt",
+      "name": "Outlook Office 365 (Windows 10)",
+      "why": "Outlook Office 365 desktop, Windows 10"
+    },
+    {
+      "id": "o365_w10_dm_dt",
+      "name": "Outlook Office 365 (Windows 10 (Dark Mode))",
+      "why": "Dark mode of the same client"
+    }
+  ],
+  "excluded": [
     {
       "id": "android12_gmailapp_pixel6_dm",
       "name": "Gmail App Pixel 6 (Android 12 (Dark Mode))"
