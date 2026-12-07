@@ -15,7 +15,7 @@ function load(io) {
   const root = { getElementById: $ }; const banners = []; let renders = 0;
   const store = {};
   const f = new Function("S", "$", "root", "ioApi", "b64enc", "deviceFamily", "renderResults", "stopJokes", "showBanner", "sleep", "now", "nsKey", "CONFIG", "W", "D", "esc", "GM_getValue", "GM_setValue",
-    core + picker + "; return { eoaExcluded, eoaRecommended, eoaCreate, eoaResult, eoaCredits, readEoaTest, safeImgUrl, isEoaImg, buildCatalog, idsForKeys, allKeys, defaultKeys, pickIdSet, getShare, reprocessButton, squashSpaces, renewImageUrls };");
+    core + picker + "; return { eoaRecommended, eoaCreate, eoaResult, eoaCredits, readEoaTest, safeImgUrl, isEoaImg, buildCatalog, idsForKeys, allKeys, defaultKeys, pickIdSet, getShare, reprocessButton, squashSpaces, renewImageUrls };");
   const api = f(S, $, root, io, b64enc, (c) => (/mobile/.test(c.category) ? "mobile" : "desktop"), () => { renders++; }, () => {}, (m) => banners.push(m), () => Promise.resolve(), Date.now, () => "acme|51|102",
     { EOA_READ_TIMEOUT_MS: 60000, EOA_POLL_MS: 1 }, {}, {}, (s) => String(s), (k, d) => (k in store ? store[k] : d), (k, v) => { store[k] = v; });
   return Object.assign(api, { S, banners, renders: () => renders, store });
@@ -61,25 +61,24 @@ const pv = (id, dev, done, cat) => ({ id, client: "Gmail App", display_name: "Gm
     m.store.proofly_eoa_client_keys = JSON.stringify([m.S.catalog[1].key]);
     t("a saved default filters what is shown", Object.keys(m.pickIdSet()).join() === "w");
     let se = null; try { await m.getShare(); } catch (x) { se = x; } t("Public Preview URL explains it is not available in this build", se && /isn't available/.test(se.message));
-    t("Refresh proof stays visible but disabled", /disabled/.test(m.reprocessButton(m.S.data[0]))); }
+    t("Refresh proof is hidden (no per-client re-render in IO)", m.reprocessButton(m.S.data[0]) === ""); }
   { const m = load(() => Promise.resolve({ status: 200, json: { completed: false, response: { previews: [pv("x", "iOS", true)] } } }));
     m.S.test = { id: 9 }; m.S.data = [{ uid: "x", cid: "x", dataUrl: "", thumb: "" }];
     const n = await m.renewImageUrls(); t("expired images are re-read from the same test (no new credit)", n === 1 && m.S.data[0].dataUrl === IMG("x")); }
   { const m = load(() => {});
-    t("Free.fr, GMX, Web.de, T-Online and Libero are never shown", ["Free.fr", "GMX", "Web.de", "T-Online", "Libero"].every((c) => m.eoaExcluded({ client: c, display_name: c + " Chrome" })) && !m.eoaExcluded({ client: "Gmail.com", display_name: "Gmail.com Chrome" }));
     const rec = (n) => m.eoaRecommended({ display_name: n });
     t("default set: the agreed key clients only", ["Gmail App Pixel 8", "Gmail App Pixel 10", "iPhone 15", "iPhone 16", "iPhone 17", "Outlook App iPhone 13", "Apple Mail 16", "Outlook 2016", "Outlook 2019", "Outlook 2021", "Outlook Microsoft 365", "Gmail.com Chrome", "Outlook.com Chrome", "Yahoo.com Chrome"].every(rec));
-    t("not in the default set: AOL, Edge/Firefox, Pro models, 120 dpi, Microsoft365.com", !["AOL.com Chrome", "Gmail.com Edge", "Yahoo.com Firefox", "iPhone 17 Pro ", "iPhone 15 Plus", "Outlook 2016 (120 dpi)", "Microsoft365.com Chrome", "Gmail App Pixel 6", "Outlook Office 365"].some(rec)); }
+    t("not in the default set: GMX, Free.fr, AOL, Edge/Firefox, Pro models, 120 dpi, Microsoft365.com", !["GMX Chrome", "Free.fr Chrome", "Web.de Edge", "T-Online Firefox", "Libero Chrome", "AOL.com Chrome", "Gmail.com Edge", "Yahoo.com Firefox", "iPhone 17 Pro ", "iPhone 15 Plus", "Outlook 2016 (120 dpi)", "Microsoft365.com Chrome", "Gmail App Pixel 6", "Outlook Office 365"].some(rec)); }
   { let n = 0;
     const P = (id, name, client, dev, cat) => ({ id, client, display_name: name, device: dev, category: cat, screenshot: IMG(id), thumbnail: IMG(id), completed: true });
     const all = [P("i16", "iPhone 16", "iPhone", "iOS 18", "Mobile"), P("i16d", "iPhone 16", "iPhone", "iOS 18 (Dark Mode)", "Mobile"), P("i16p", "iPhone 16 Pro", "iPhone", "iOS 18", "Mobile"), P("gmx", "GMX Chrome", "GMX", "Windows 10", "Web"), P("aol", "AOL.com Chrome", "AOL.com", "Windows 10", "Web")];
     const m = load(() => { n++; return Promise.resolve({ status: 200, json: { completed: false, response: { previews: all } } }); });
     await m.readEoaTest(5, 1, null);
-    t("excluded clients never become proofs or picker entries", m.S.data.length === 4 && !m.S.data.some((x) => x.uid === "gmx") && !m.S.catalog.some((c) => /GMX/.test(c.key)));
+    t("regional webmails stay available in the picker, unselected", m.S.data.length === 5 && m.S.catalog.some((c) => /GMX/.test(c.key)) && !m.pickIdSet().gmx);
     t("only the key clients are shown at first", Object.keys(m.pickIdSet()).sort().join() === "i16,i16d");
-    t("the user is told more clients are ready under Email clients", m.banners.some((b) => /Showing 2 key clients\. 2 more are ready under Email clients/.test(b)));
+    t("the user is told more clients are ready under Email clients", m.banners.some((b) => /Showing 2 key clients\. 3 more are ready under Email clients/.test(b)));
     m.S.pickKeys = m.allKeys();
-    t("choosing All in the picker shows every non-excluded client", Object.keys(m.pickIdSet()).length === 4); }
+    t("choosing All in the picker shows every client", Object.keys(m.pickIdSet()).length === 5); }
   { const m = load(() => {});
     m.buildCatalog([{ id: "a", display_name: "Apple Mail 16", device: "macOS  13", category: "Application" }, { id: "b", display_name: "Apple Mail 16", device: "macOS 13 (Dark Mode)", category: "Application" }]);
     t("light and dark pair up even when IO's label has double spaces", m.S.catalog.length === 1 && m.S.catalog[0].ids.length === 2 && m.S.catalog[0].recommended); }

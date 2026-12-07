@@ -1097,9 +1097,6 @@
     p.cat = deviceFamily(p);
     return p;
   }
-  // Clients InsiderOne's Spam Test renders that Proofly never shows (regional webmails).
-  var EOA_EXCLUDED = /^(free\.fr|gmx|web\.de|t-online|libero)\b/i;
-  function eoaExcluded(x) { return !!x && (EOA_EXCLUDED.test(String(x.client || "").trim()) || EOA_EXCLUDED.test(String(x.display_name || "").trim())); }
   // Shown by default ("Recommended"); every other client is one click away in the picker
   // and costs nothing extra (one test renders them all). Matched on the exact client name.
   var EOA_RECOMMENDED = ["Gmail App Pixel 8", "Gmail App Pixel 10", "iPhone 15", "iPhone 16", "iPhone 17", "Outlook App iPhone 13",
@@ -1139,9 +1136,9 @@
   }
 
   // ---- Public preview link --------------------------------------------------------
-  // The Mailgun build created a public share page through the proxy. InsiderOne's Spam
-  // Test has no public page and this build has no server to host one, so the control
-  // stays and says so. (Open decision: where a public proof page should live.)
+  // The Mailgun build created a public share page through the proxy. Email on Acid's share
+  // link is made with its own account (InsiderOne's), which InsiderOne does not expose, so
+  // the control is hidden in this build. (Open decision: our own viewer page.)
   var SHARE_UNAVAILABLE = "Public Preview URL isn't available in the EOA build yet.";
   function getShare() { return Promise.reject(new Error(SHARE_UNAVAILABLE)); }
   function shareNote(msg) {
@@ -1161,14 +1158,9 @@
   function copyShare() { getShare().catch(function (e) { shareNote(e && e.message ? e.message : "Couldn't create the link."); }); }
 
   // ---- Refresh (re-render) one proof ---------------------------------------------
-  // InsiderOne exposes no per-client re-render for a Spam Test. The button stays, disabled,
-  // and points to Refresh at the top (a new test, one credit).
-  function reprocessButton(c) {
-    if (!S.test || !S.test.id || !c || !c.cid) return "";
-    return '<button class="btn" type="button" disabled title="Re-rendering a single proof isn\'t available with InsiderOne\'s Spam Test. Use Refresh at the top to run a new test (1 credit).">' +
-      '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6M1 20v-6h6M3.5 9a9 9 0 0 1 14.9-3.4L23 10M1 14l4.6 4.4A9 9 0 0 0 20.5 15"/></svg>' +
-      "Refresh proof</button>";
-  }
+  // Email on Acid can re-render single clients, but only with its API key, which InsiderOne
+  // keeps server-side and does not expose. So the per-proof button is hidden in this build.
+  function reprocessButton(c) { return ""; }   // hidden: IO exposes no per-client re-render; Refresh at the top runs a new test
   function reprocessSelected() {}
 
   // ---- Read a Spam Test: poll until every client screenshot is in --------------------
@@ -1184,7 +1176,7 @@
       if (S.gen !== myGen) return;              // cancelled
       return eoaResult(testId).then(function (res) {
         if (S.gen !== myGen) return;
-        var shown = res.previews.filter(function (x) { return x && x.id && !eoaExcluded(x); });
+        var shown = res.previews.filter(function (x) { return x && x.id; });
         var total = shown.length;
         var ready = shown.filter(function (x) { return x.completed !== false && safeImgUrl(x.screenshot); });
         // Merge: keep already-shown proofs exactly as they are and only ADD new ones, so
@@ -1569,7 +1561,7 @@
   function buildCatalog(previews) {
     var byK = {}, list = [];
     (previews || []).forEach(function (x) {
-      if (!x || !x.id || eoaExcluded(x)) return;
+      if (!x || !x.id) return;
       // IO's labels sometimes carry double spaces ("macOS  13"): normalise so light and dark pair up.
       var dev = String(x.device || "").replace(/\s*\(dark mode\)\s*/i, " ").replace(/\s+/g, " ").trim();
       var nm = String(x.display_name || x.client || x.id).replace(/\s+/g, " ").trim();
@@ -1859,7 +1851,7 @@
     var rb = root.getElementById("runBtn"); if (rb) rb.style.display = ""; // reveal Refresh
     S.pickSet = (S.test && S.test.direct) ? pickIdSet() : null;   // hide proofs of unselected clients
     updateClientsBtn();
-    var sb = root.getElementById("shareBox"); if (sb) sb.hidden = !(S.test && S.test.id && S.data.length);
+    var sb = root.getElementById("shareBox"); if (sb) sb.hidden = true;   // EOA build: no public page (see getShare)
     var sa = root.getElementById("shareBtn"); if (sa) sa.href = (S.share && S.share.url) || "#";
     $("main").hidden = false; $("empty").hidden = true;
     if (!S.sel && S.data[0]) S.sel = S.data[0].uid;
