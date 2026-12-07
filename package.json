@@ -12,7 +12,7 @@
     "test": "node test/smoke.js ./server.js && node test/recipients.js ./proofly.user.js && node test/tagguard.js ./proofly.user.js && node test/toast.js ./proofly.user.js && node test/subjectfield.js ./proofly.user.js && node test/renew.js ./proofly.user.js && node test/channel.js ./server.js && node test/gitpull.js ./server.js && node test/route.js ./proofly.user.js && node test/fallback.js ./proofly.user.js && node test/direct.js ./server.js && node test/directclient.js ./proofly.user.js && node test/picker.js ./proofly.user.js"
   },
   "dependencies": {
-    "express": "^4.21.2"
+    "express": "^5.3.0"
   },
   "private": true,
   "devDependencies": {
