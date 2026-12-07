@@ -1097,6 +1097,15 @@
     p.cat = deviceFamily(p);
     return p;
   }
+  // Clients InsiderOne's Spam Test renders that Proofly never shows (regional webmails).
+  var EOA_EXCLUDED = /^(free\.fr|gmx|web\.de|t-online|libero)\b/i;
+  function eoaExcluded(x) { return !!x && (EOA_EXCLUDED.test(String(x.client || "").trim()) || EOA_EXCLUDED.test(String(x.display_name || "").trim())); }
+  // Shown by default ("Recommended"); every other client is one click away in the picker
+  // and costs nothing extra (one test renders them all). Matched on the exact client name.
+  var EOA_RECOMMENDED = ["Gmail App Pixel 8", "Gmail App Pixel 10", "iPhone 15", "iPhone 16", "iPhone 17", "Outlook App iPhone 13",
+    "Apple Mail 16", "Outlook 2016", "Outlook 2019", "Outlook 2021", "Outlook Microsoft 365",
+    "Gmail.com Chrome", "Outlook.com Chrome", "Yahoo.com Chrome"];
+  function eoaRecommended(x) { return EOA_RECOMMENDED.indexOf(String(x.display_name || x.client || "").replace(/\s+/g, " ").trim()) >= 0; }
   function isEoaImg(u) { return /^https:\/\/images\.emailonacid\.com\//.test(String(u || "")); }
   // Only Email on Acid's own signed image links are ever put into the panel.
   function safeImgUrl(u) {
@@ -1175,22 +1184,25 @@
       if (S.gen !== myGen) return;              // cancelled
       return eoaResult(testId).then(function (res) {
         if (S.gen !== myGen) return;
-        var total = res.previews.length;
-        var ready = res.previews.filter(function (x) { return x && x.completed !== false && safeImgUrl(x.screenshot); });
+        var shown = res.previews.filter(function (x) { return x && x.id && !eoaExcluded(x); });
+        var total = shown.length;
+        var ready = shown.filter(function (x) { return x.completed !== false && safeImgUrl(x.screenshot); });
         // Merge: keep already-shown proofs exactly as they are and only ADD new ones, so
         // tiles don't reload (flicker) on every poll.
         var byKey = {}; S.data.forEach(function (x) { byKey[x.uid] = x; });
         var added = 0;
         ready.forEach(function (x) { var uid = String(x.id); if (!byKey[uid]) { byKey[uid] = eoaProof(x, testId); added++; } });
         if (added) S.data = Object.keys(byKey).map(function (k) { return byKey[k]; });
-        S.rendered = res.previews.map(function (x) { return String(x.id); });
+        S.rendered = shown.map(function (x) { return String(x.id); });
         S.urlsAt = now();
         var done = total > 0 && ready.length >= total;
         if (done || now() > readDeadline) S.phaseDone = true;
-        if (S.data.length && (added || S.phaseDone)) { buildCatalog(res.previews); renderResults(); }
+        if (S.data.length && (added || S.phaseDone)) { buildCatalog(shown); renderResults(); }
         if (done || (S.data.length && now() > readDeadline)) {
           $("banner").hidden = true; $("loadview").hidden = true; stopJokes();
           if (!done) showBanner("Showing " + S.data.length + " of " + total + " clients; the rest didn't finish in time. Click Refresh to run a new test.", true);
+          else { var ps = pickIdSet(), nShown = ps ? Object.keys(ps).length : S.data.length;
+            if (nShown < S.data.length) showBanner("Showing " + nShown + " key clients. " + (S.data.length - nShown) + " more are ready under Email clients, at no extra credit.", true); }
           if (fp && S.data.length) { var ns = nsKey(); S.cache[ns] = { key: fp, data: S.data.slice(), subject: S.subject, test: S.test, share: null, urlsAt: S.urlsAt || now(), extras: [], rendered: S.rendered || [], lastRender: S.lastRender || null, pickKeys: S.pickKeys || null }; if (S.pending[ns] && S.pending[ns].key === fp) delete S.pending[ns]; }
           return;
         }
@@ -1557,10 +1569,12 @@
   function buildCatalog(previews) {
     var byK = {}, list = [];
     (previews || []).forEach(function (x) {
-      if (!x || !x.id) return;
-      var dev = String(x.device || "").replace(/\s*\(dark mode\)\s*/i, "").trim();
-      var key = (x.display_name || x.client || x.id) + "|" + dev;
-      if (!byK[key]) { byK[key] = { key: key, label: (x.display_name || x.client || x.id) + (dev ? " · " + dev : ""), group: x.category || "Other", ids: [], recommended: true }; list.push(byK[key]); }
+      if (!x || !x.id || eoaExcluded(x)) return;
+      // IO's labels sometimes carry double spaces ("macOS  13"): normalise so light and dark pair up.
+      var dev = String(x.device || "").replace(/\s*\(dark mode\)\s*/i, " ").replace(/\s+/g, " ").trim();
+      var nm = String(x.display_name || x.client || x.id).replace(/\s+/g, " ").trim();
+      var key = nm + "|" + dev;
+      if (!byK[key]) { byK[key] = { key: key, label: nm + (dev ? " · " + dev : ""), group: x.category || "Other", ids: [], recommended: eoaRecommended(x) }; list.push(byK[key]); }
       byK[key].ids.push(String(x.id));
     });
     if (list.length) S.catalog = list;
@@ -1574,7 +1588,7 @@
   function recommendedKeys() { return (S.catalog || []).filter(function (c) { return c.recommended; }).map(function (c) { return c.key; }); }
   function savedKeys() { try { var v = JSON.parse(GM_getValue(CLIENT_PREF_KEY, "null")); return Array.isArray(v) ? v : null; } catch (e) { return null; } }
   function validKeys(keys) { var all = {}; allKeys().forEach(function (k) { all[k] = 1; }); return (keys || []).filter(function (k) { return all[k]; }); }
-  function defaultKeys() { var s = validKeys(savedKeys()); return s.length ? s : recommendedKeys(); }
+  function defaultKeys() { var s = validKeys(savedKeys()); if (s.length) return s; var r = recommendedKeys(); return r.length ? r : allKeys(); }
   function idsForKeys(keys) { var want = {}; (keys || []).forEach(function (k) { want[k] = 1; }); var out = []; (S.catalog || []).forEach(function (c) { if (want[c.key]) out = out.concat(c.ids); }); return out; }
   function pickIdSet() { if (!S.catalog) return null; var set = {}; idsForKeys(S.pickKeys || defaultKeys()).forEach(function (i) { set[i] = 1; }); return set; }
   function updateClientsBtn() {
