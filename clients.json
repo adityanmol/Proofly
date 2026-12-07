@@ -19,7 +19,7 @@
     {
       "id": "android16_gmailapp_pixel10_lm",
       "name": "Gmail App Pixel 10 (Android 16)",
-      "why": "Gmail app Android: Gmail's app engine"
+      "why": "Gmail app Android"
     },
     {
       "id": "android16_gmailapp_pixel10_dm",
@@ -34,22 +34,107 @@
     {
       "id": "gmailcom-lm_chrcurrent_win10",
       "name": "Gmail.com (Windows 10)",
-      "why": "Gmail.com: webmail, rewrites the code"
+      "why": "Gmail.com in Chrome"
+    },
+    {
+      "id": "gmailcom-lm_edgecurrent_win10",
+      "name": "Gmail.com (Windows 10)",
+      "why": "Gmail.com in Edge"
+    },
+    {
+      "id": "gmailcom-lm_ffcurrent_win10",
+      "name": "Gmail.com (Windows 10)",
+      "why": "Gmail.com in Firefox"
+    },
+    {
+      "id": "yahoocom-lm_chrcurrent_win10",
+      "name": "Yahoo.com (Windows 10)",
+      "why": "Yahoo Mail in Chrome"
+    },
+    {
+      "id": "yahoocom-lm_edgecurrent_win10",
+      "name": "Yahoo.com (Windows 10)",
+      "why": "Yahoo Mail in Edge"
+    },
+    {
+      "id": "yahoocom-lm_ffcurrent_win10",
+      "name": "Yahoo.com (Windows 10)",
+      "why": "Yahoo Mail in Firefox"
+    },
+    {
+      "id": "outlookcom-lm_chrcurrent_win10",
+      "name": "Outlook.com (Windows 10)",
+      "why": "Outlook.com in Chrome"
+    },
+    {
+      "id": "outlookcom-lm_edgecurrent_win10",
+      "name": "Outlook.com (Windows 10)",
+      "why": "Outlook.com in Edge"
+    },
+    {
+      "id": "outlookcom-lm_ffcurrent_win10",
+      "name": "Outlook.com (Windows 10)",
+      "why": "Outlook.com in Firefox"
+    },
+    {
+      "id": "m365com-lm_chrcurrent_win10",
+      "name": "Microsoft365.com (Windows 10)",
+      "why": "Microsoft365.com in Chrome"
+    },
+    {
+      "id": "m365com-lm_edgecurrent_win10",
+      "name": "Microsoft365.com (Windows 10)",
+      "why": "Microsoft365.com in Edge"
+    },
+    {
+      "id": "m365com-lm_ffcurrent_win10",
+      "name": "Microsoft365.com (Windows 10)",
+      "why": "Microsoft365.com in Firefox"
     },
     {
       "id": "outlook16_win10",
       "name": "Outlook 2016 (Windows 10)",
-      "why": "Outlook classic (Word engine), 96 dpi"
+      "why": "Outlook 2016 (Word engine), 96 dpi"
     },
     {
       "id": "outlook16_win10_125",
       "name": "Outlook 2016 (120 dpi) (Windows 10)",
-      "why": "Outlook classic (Word engine), 120 dpi / 125% scaling"
+      "why": "Outlook 2016 (Word engine), 120 dpi / 125% scaling"
+    },
+    {
+      "id": "outlook19",
+      "name": "Outlook 2019 (Windows 10)",
+      "why": "Outlook 2019, 96 dpi"
+    },
+    {
+      "id": "outlook19_125",
+      "name": "Outlook 2019 (120 dpi) (Windows 10)",
+      "why": "Outlook 2019, 120 dpi / 125% scaling"
+    },
+    {
+      "id": "outlook2021_win11_lm_dt",
+      "name": "Outlook 2021 (Windows 11)",
+      "why": "Outlook 2021 classic, Windows 11"
+    },
+    {
+      "id": "outlook2024_win_lm_dt",
+      "name": "Outlook 2024 (Windows 11 LM)",
+      "why": "Outlook 2024 classic, Windows 11"
+    },
+    {
+      "id": "o365_w10_lm_dt",
+      "name": "Outlook Office 365 (Windows 10)",
+      "why": "Outlook Office 365 desktop, Windows 10"
+    },
+    {
+      "id": "m365_w11_lm_dt",
+      "name": "Outlook Microsoft 365 (Windows 11)",
+      "why": "Outlook Microsoft 365 desktop, Windows 11"
     },
     {
       "id": "olk_win_lm_dt",
       "name": "Outlook For Windows (Windows 11)",
-      "why": "New Outlook for Windows (same engine as Outlook.com)"
+      "why": "New Outlook for Windows"
     },
     {
       "id": "olk_win_dm_dt",
@@ -59,12 +144,12 @@
     {
       "id": "android17_outlookapp_pixel11_lm",
       "name": "Outlook App Pixel 11 (Android 17)",
-      "why": "Outlook app: mobile Outlook engine"
+      "why": "Outlook app Android"
     },
     {
-      "id": "yahoocom-lm_chrcurrent_win10",
-      "name": "Yahoo.com (Windows 10)",
-      "why": "Yahoo Mail (same engine as AOL)"
+      "id": "iphone13ol_15",
+      "name": "Outlook App iPhone 13 (iOS 15)",
+      "why": "Outlook app iPhone"
     }
   ],
   "extended": [
@@ -169,14 +254,6 @@
       "name": "Gmail.com (Windows 10 (Dark Mode))"
     },
     {
-      "id": "gmailcom-lm_edgecurrent_win10",
-      "name": "Gmail.com (Windows 10)"
-    },
-    {
-      "id": "gmailcom-lm_ffcurrent_win10",
-      "name": "Gmail.com (Windows 10)"
-    },
-    {
       "id": "gmxnet-lm_chrcurrent_win10",
       "name": "GMX (Windows 10)"
     },
@@ -187,10 +264,6 @@
     {
       "id": "gmxnet-lm_ffcurrent_win10",
       "name": "GMX (Windows 10)"
-    },
-    {
-      "id": "iphone13ol_15",
-      "name": "Outlook App iPhone 13 (iOS 15)"
     },
     {
       "id": "iphone13ol_15_dm",
@@ -329,10 +402,6 @@
       "name": "Outlook Microsoft 365 (Windows 11 (Dark Mode))"
     },
     {
-      "id": "m365_w11_lm_dt",
-      "name": "Outlook Microsoft 365 (Windows 11)"
-    },
-    {
       "id": "m365com-dm_chrcurrent_win10",
       "name": "Microsoft365.com (Windows 10 (Dark Mode))"
     },
@@ -345,48 +414,16 @@
       "name": "Microsoft365.com (Windows 10 (Dark Mode))"
     },
     {
-      "id": "m365com-lm_chrcurrent_win10",
-      "name": "Microsoft365.com (Windows 10)"
-    },
-    {
-      "id": "m365com-lm_edgecurrent_win10",
-      "name": "Microsoft365.com (Windows 10)"
-    },
-    {
-      "id": "m365com-lm_ffcurrent_win10",
-      "name": "Microsoft365.com (Windows 10)"
-    },
-    {
       "id": "o365_w10_dm_dt",
       "name": "Outlook Office 365 (Windows 10 (Dark Mode))"
-    },
-    {
-      "id": "o365_w10_lm_dt",
-      "name": "Outlook Office 365 (Windows 10)"
-    },
-    {
-      "id": "outlook19",
-      "name": "Outlook 2019 (Windows 10)"
-    },
-    {
-      "id": "outlook19_125",
-      "name": "Outlook 2019 (120 dpi) (Windows 10)"
     },
     {
       "id": "outlook2021_win11_dm_dt",
       "name": "Outlook 2021 (Windows 11 (Dark Mode))"
     },
     {
-      "id": "outlook2021_win11_lm_dt",
-      "name": "Outlook 2021 (Windows 11)"
-    },
-    {
       "id": "outlook2024_win_dm_dt",
       "name": "Outlook 2024 (Windows 11 (Dark Mode))"
-    },
-    {
-      "id": "outlook2024_win_lm_dt",
-      "name": "Outlook 2024 (Windows 11 LM)"
     },
     {
       "id": "outlookcom-dm_chrcurrent_win10",
@@ -399,18 +436,6 @@
     {
       "id": "outlookcom-dm_ffcurrent_win10",
       "name": "Outlook.com (Windows 10 (Dark Mode))"
-    },
-    {
-      "id": "outlookcom-lm_chrcurrent_win10",
-      "name": "Outlook.com (Windows 10)"
-    },
-    {
-      "id": "outlookcom-lm_edgecurrent_win10",
-      "name": "Outlook.com (Windows 10)"
-    },
-    {
-      "id": "outlookcom-lm_ffcurrent_win10",
-      "name": "Outlook.com (Windows 10)"
     },
     {
       "id": "tonlinede-lm_chrcurrent_win10",
@@ -447,14 +472,6 @@
     {
       "id": "yahoocom-dm_ffcurrent_win10",
       "name": "Yahoo.com (Windows 10 (Dark Mode))"
-    },
-    {
-      "id": "yahoocom-lm_edgecurrent_win10",
-      "name": "Yahoo.com (Windows 10)"
-    },
-    {
-      "id": "yahoocom-lm_ffcurrent_win10",
-      "name": "Yahoo.com (Windows 10)"
     }
   ]
 }
