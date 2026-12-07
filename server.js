@@ -38,7 +38,9 @@
  *                                   panel renew image links for proofs kept open or reopened)
  *   IMG_URL_TTL_SEC      (optional) signed image URL lifetime, default 300
  *   RATE_LIMIT_PER_MIN   (optional) API requests per IP per minute, default 300 (offices share one IP)
- *   RUNS_PER_HOUR        (optional) runs created per IP per hour, default 60
+ *   RUNS_PER_HOUR        (optional) runs / direct previews created per IP per hour, default 60
+ *   MAX_TESTS_PER_DAY    (optional) Mailgun tests this proxy may create in 24 h (all users), default 400
+ *   MAX_HTML_BYTES       (optional) largest email HTML accepted for a direct preview, default 2000000
  *   PROOFLY_CHANNEL      (optional) "prod" (default) or "preprod". The pre-prod service serves the
  *                        script as "Proofly (pre-prod)", pointed at ITS OWN URL, so both can be installed.
  *   PORT                 (set by Cloud Run, default 8080)
@@ -73,6 +75,8 @@ const CFG = {
   imgTtl: intEnv("IMG_URL_TTL_SEC", 300),
   rateLimit: intEnv("RATE_LIMIT_PER_MIN", 300),
   runsPerHour: intEnv("RUNS_PER_HOUR", 60),
+  testsPerDay: intEnv("MAX_TESTS_PER_DAY", 400),
+  maxHtmlBytes: intEnv("MAX_HTML_BYTES", 2000000),
 };
 
 const problems = [];
@@ -400,7 +404,8 @@ app.get(["/health", "/healthz"], async (req, res) => {
   const s = await getScript();
   res.setHeader("Cache-Control", "no-store");
   res.json({ ok: true, channel: CHANNEL, branch: GH.token ? GH.ref : null, scriptSource: s ? s.source : null,
-    scriptVersion: s ? s.version : null, scriptSha256: s ? s.sha.slice(0, 12) : "", gitError: lastError || undefined });
+    scriptVersion: s ? s.version : null, scriptSha256: s ? s.sha.slice(0, 12) : "", gitError: lastError || undefined,
+    directPreview: true, clients: { default: CLIENT_SETS.default.length, more: CLIENT_SETS.more.length } });
 });
 
 // 1) Register a run. Called by the userscript from inside InsiderOne BEFORE it sends.
@@ -456,6 +461,94 @@ app.post("/api/runs", api, express.json({ limit: "4kb", strict: true }), async (
   const runToken = mint("run", { rid, partner, campaignId, variation, f: frags, t: me.t, mk, c: cid, iat, exp });
   log("INFO", "run_created", { rid, ip: req.ip, partner, campaignId, variation, subjectHash: sha256(subject).slice(0, 16) });
   res.json({ runId: rid, runToken, inbox: CFG.inbox, marker: "| " + mk, expiresAt: exp });
+});
+
+/* -------------------------------------------- direct preview (v1.8.0) */
+
+// The userscript renders the email in InsiderOne ("Previewing As") and sends the HTML
+// here; the proxy creates the Mailgun test itself (POST /v2/preview/tests) and gets the
+// test id back at once. No test email, no subject tag, no shared inbox, nothing to claim.
+// Mailgun renders ONLY the clients listed in clients.json, so credits stay predictable:
+//   default - every preview;   more - only when a user asks for "All clients".
+function loadClients() {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(__dirname, "clients.json"), "utf8"));
+    const ids = (arr) => (Array.isArray(arr) ? arr : []).map((c) => String(c && c.id || "")).filter((c) => RE_CLIENT.test(c));
+    return { default: ids(j.default), more: ids(j.more) };
+  } catch (e) { return { default: [], more: [] }; }
+}
+const CLIENT_SETS = loadClients();
+const directTests = new Map(); // testId -> { rid, partner, moreTestId }
+function directInput(b) {
+  const subject = typeof b.subject === "string" ? b.subject.replace(/[\r\n]+/g, " ").trim().slice(0, 998) : "";
+  const html = typeof b.html === "string" ? b.html : "";
+  if (!html || Buffer.byteLength(html, "utf8") > CFG.maxHtmlBytes || !/<\s*(html|body|table|div|p|td)\b/i.test(html)) return null;
+  return { subject: subject || "(no subject)", html };
+}
+async function createMailgunTest(subject, html, clients) {
+  const r = await fetch(CFG.base + "/v2/preview/tests", {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(60000),
+    headers: { Authorization: mgAuth, Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ subject, html, clients }),
+  });
+  if (!r.ok) { const e = new Error("mailgun " + r.status); e.status = r.status; throw e; }
+  const d = await r.json();
+  const id = String(d && d.id || "");
+  if (!RE_TEST.test(id)) throw new Error("mailgun returned no test id");
+  return id;
+}
+function creditGate(req, res) {
+  if (limited("runs", req.ip, CFG.runsPerHour, 3600000)) { log("WARNING", "run_rate_limited", { ip: req.ip }); res.status(429).json({ error: "rate_limited" }); return false; }
+  if (limited("tests", "all", CFG.testsPerDay, 86400000)) { log("ERROR", "daily_test_cap", { cap: CFG.testsPerDay }); res.status(429).json({ error: "daily_cap", message: "Proofly has reached today's preview limit. Try again tomorrow, or ask the Proofly owner to raise it." }); return false; }
+  return true;
+}
+
+// Create a preview from rendered HTML. Returns a test token like a claimed run would.
+app.post("/api/previews", api, express.json({ limit: "3mb", strict: true }), async (req, res) => {
+  const b = req.body || {};
+  const partner = String(b.partner || "").toLowerCase();
+  const campaignId = String(b.campaignId || "");
+  const variation = b.variation == null || b.variation === "" ? "" : String(b.variation);
+  if (!RE_PARTNER.test(partner) || !RE_DIGITS.test(campaignId) || (variation && !RE_DIGITS.test(variation))) return res.status(400).json({ error: "bad_request" });
+  if (CFG.partners.length && !CFG.partners.includes(partner)) { log("WARNING", "partner_not_allowed", { ip: req.ip, partner }); return res.status(403).json({ error: "partner_not_allowed" }); }
+  const input = directInput(b);
+  if (!input) return res.status(400).json({ error: "bad_html", message: "The email's HTML is missing, too large, or not HTML." });
+  if (!CLIENT_SETS.default.length) return res.status(503).json({ error: "no_clients", message: "The proxy has no email client list (clients.json)." });
+  if (!creditGate(req, res)) return;
+  const rid = b64u(crypto.randomBytes(18));
+  try {
+    const testId = await createMailgunTest(input.subject, input.html, CLIENT_SETS.default);
+    claimsByTest.set(testId, rid); claimsByRun.set(rid, { testId, at: nowSec() });
+    directTests.set(testId, { rid, partner, moreTestId: "" });
+    if (directTests.size > 5000) directTests.delete(directTests.keys().next().value);
+    log("INFO", "preview_created", { rid, testId, ip: req.ip, partner, campaignId, variation, clients: CLIENT_SETS.default.length, bytes: Buffer.byteLength(input.html, "utf8"), subjectHash: sha256(input.subject).slice(0, 16), profile: b.profile === "customer" ? "customer" : "test" });
+    res.json({ testId, testToken: mint("test", { rid, tid: testId, partner, exp: nowSec() + CFG.testTtl }), clients: CLIENT_SETS.default.length, moreClients: CLIENT_SETS.more.length });
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) { log("ERROR", "preview_create_forbidden", { status: e.status }); return res.status(502).json({ error: "create_not_allowed", message: "The Mailgun key isn't allowed to create previews." }); }
+    upstreamError(res, e, { op: "create_preview", partner, campaignId });
+  }
+});
+
+// "All clients": render the remaining clients for the SAME email as a second test.
+// Allowed once per preview; only the extra clients are charged.
+app.post("/api/tests/:id/more", api, express.json({ limit: "3mb", strict: true }), async (req, res) => {
+  const tok = testAuth(req, res); if (!tok) return;
+  const meta = directTests.get(req.params.id);
+  if (!meta || meta.rid !== tok.rid) return res.status(400).json({ error: "not_direct", message: "More clients are only available for direct previews." });
+  const mint2 = (tid) => ({ testId: tid, testToken: mint("test", { rid: tok.rid, tid, partner: tok.partner, exp: nowSec() + CFG.testTtl }), clients: CLIENT_SETS.more.length });
+  if (meta.moreTestId) return res.json(mint2(meta.moreTestId)); // already rendered: same test again, no new credits
+  if (!CLIENT_SETS.more.length) return res.status(404).json({ error: "no_more_clients" });
+  const input = directInput(req.body || {});
+  if (!input) return res.status(400).json({ error: "bad_html", message: "The email's HTML is missing, too large, or not HTML." });
+  if (!creditGate(req, res)) return;
+  try {
+    const testId = await createMailgunTest(input.subject, input.html, CLIENT_SETS.more);
+    claimsByTest.set(testId, tok.rid); claimsByRun.set(tok.rid + ":more", { testId, at: nowSec() });
+    meta.moreTestId = testId;
+    directTests.set(testId, { rid: tok.rid, partner: tok.partner, moreTestId: testId });
+    log("INFO", "preview_more_created", { rid: tok.rid, testId, parent: req.params.id, ip: req.ip, partner: tok.partner, clients: CLIENT_SETS.more.length });
+    res.json(mint2(testId));
+  } catch (e) { upstreamError(res, e, { op: "create_more", parent: req.params.id }); }
 });
 
 // 2) Claim this run's test. Returns {pending:true} until it arrives.
